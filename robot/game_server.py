@@ -63,9 +63,8 @@ async def game_saw(body: dict = Body(default={})):
     res = await game.saw(robot, what)
     if res.ok:  # it changed a light. The rest arrives ten times a second: not logged
         server.log.info("eye saw %s -> %s", what, res.message)
-    playing = game.game_of(robot)
     # camera_game tells the eye how often to look: often during a game by camera, seldom otherwise.
-    return {**res.as_dict(), "camera_game": playing.lights == game.CAMERA and playing.phase in (game.RED, game.GREEN)}
+    return {**res.as_dict(), "camera_game": game.game_of(robot).by_camera}
 
 
 @server.app.get("/game/status")
@@ -95,10 +94,11 @@ logging.getLogger("uvicorn.access").addFilter(NotTheChatter())
 
 
 # server.py ends by mounting the web app at "/", which answers every address after
-# it in the list. Move the five routes above in front of it.
+# it in the list. So move the web app to the end, behind the routes added above.
 routes = server.app.router.routes
-for _ in range(5):
-    routes.insert(0, routes.pop())
+web_app = next((route for route in routes if getattr(route, "name", "") == "web"), None)
+if web_app is not None:
+    routes.append(routes.pop(routes.index(web_app)))
 
 
 def fake_robot():

@@ -96,6 +96,7 @@ say so, or set **Lights** in the bar to "by camera" and press **New game**:
 | step out of view, or stand side-on | holds still until it sees your back again |
 | keep your back turned for 6 s | stops by itself; face it and turn away again |
 | "Stop." / "Red light." | stops; face it and turn away again to go on |
+| press the e-stop | relaxes; it stays down until somebody asks it to stand up |
 
 The small picture in the bar is what the eye sees (point at it to enlarge it):
 your box, the points it found, and its word, `facing`, `back` or `unsure`.
@@ -160,13 +161,20 @@ the tallest person in the middle of the picture, and says one word:
 Pupper walk. The eye only reports (`POST /game/saw`). What the word does is
 decided by `saw()` in `game/red_light_green_light.py`:
 
-- **A green light is a turn.** The eye must have seen you facing Pupper, and
-  then your back for half a second without a break. A coat on a chair that
-  looks like a back cannot start Pupper, because it never looked at it.
+- **A green light is a turn.** The eye must see you facing Pupper, and within
+  3 s of that your back, for half a second without a break. A coat on a chair
+  that looks like a back cannot start Pupper, and neither can a face it saw a
+  minute ago. Anything that stops Pupper also cancels the face the eye saw.
 - **Pupper walks only while `back` keeps arriving.** `unsure`, or half a second
   without a report (the eye crashed, the camera froze), and it stands still. The
-  light stays green: it walks on at the next `back`.
+  light stays green: it walks on when the eye has seen your back for half a
+  second again.
 - **`facing` is a red light**, at once.
+- **The eye never stands Pupper up.** After an e-stop or `lie_down`, a turn does
+  nothing until somebody asks for `stand_up` (or starts a new game).
+
+On the page, the word ear stays on in a game by camera, so a shouted "red
+light" still stops Pupper at once.
 
 The eye needs the Hailo, and only one program can hold it. The robot stack's
 own person detector would hold it all day, so `robot/start.sh` starts the stack
@@ -215,17 +223,18 @@ In a game by camera, the first three rules hold as they are, and:
 
 - Only the eye gives green lights. Gemini's `green_light` and the ear's "green
   light" are refused, and a voice does not freeze Pupper.
-- A green light needs a turn: the eye sees you facing Pupper, then your back
-  for 0.5 s. After any stop, you have to face it and turn away again.
+- A green light needs a turn: the eye sees you facing Pupper, then within 3 s
+  your back, for 0.5 s. After any stop, you have to face it and turn away again.
 - Pupper walks only while the eye sees your back. If the eye is unsure, or
-  quiet for 0.5 s, Pupper holds still until it sees your back again.
+  quiet for 0.5 s, Pupper holds still until it has seen your back for 0.5 s.
+- The eye never stands Pupper up: only `stand_up` and `start_game` do.
 - A game by camera cannot start unless the eye is running.
 
 ## Testing without the robot
 
 ```bash
-python3 game/test.py     # 118 checks of the rules and of the eye's judgement, on a fake robot with fake time
-node web/test_play.js    # 24 checks of the page's logic in web/play.html (node is in ~/.local/node/bin)
+python3 game/test.py     # 124 checks of the rules and of the eye's judgement, on a fake robot with fake time
+node web/test_play.js    # 25 checks of the page's logic in web/play.html (node is in ~/.local/node/bin)
 python3 game/chat.py     # play against Gemini in text, on a fake robot in real time
 ```
 

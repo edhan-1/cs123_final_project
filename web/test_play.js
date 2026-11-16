@@ -125,9 +125,15 @@ async function chromeHears(index, text) {
         /eye: facing/.test(element('status').textContent) && /by camera/.test(element('status').textContent), element('status').textContent);
   check('... and fetches the picture the eye looked at', /^\/game\/eye\.jpg/.test(element('eye').src || ''), element('eye').src);
   const before2 = heard().length;
+  await chromeHears(10, 'red light');
+  check('by camera the word ear still reports a shouted "red light"', heard().slice(before2).join() === 'red light', heard().slice(before2).join());
+  element('lights').value = 'voice';
+  element('lights').onchange();  // during the game by camera, pick the lights of the NEXT game
   timers.forEach(fn => fn());
   await tick();
-  check('by camera the ear is off: no "listening"', !heard().slice(before2).includes('listening'), heard().slice(before2).join());
+  check('during a game the bar can be set for the next one: it follows a game only once', element('lights').value === 'voice', element('lights').value);
+  element('lights').value = 'camera';
+  element('lights').onchange();
   await element('new').onclick();
   check('New game starts a game by camera',
         JSON.stringify(told.at(-1)) === JSON.stringify(['/tools/start_game', { distance: 5, lights: 'camera' }]), JSON.stringify(told.at(-1)));

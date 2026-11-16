@@ -437,8 +437,11 @@ async def test_camera_lights() -> None:
         res = await call(rig, "game_status")
         check("game_status says it is holding until the eye sees the back again", "holding" in res.message, f"got {res}")
         sent = len(rig.robot.published)
-        await look(rig, "back", 0.5)
-        check("the next 'back' and it walks on", bool(moving(rig, sent)) and phase(rig) == game.GREEN)
+        await look(rig, "back", 0.3)
+        check(f"a 'back' for less than {game.BACK_STEADY_S:g} s does not make it walk on", not moving(rig, sent),
+              f"sent {moving(rig, sent)[:3]}")
+        await look(rig, "back", 1.0)
+        check("a steady back and it walks on", bool(moving(rig, sent)) and phase(rig) == game.GREEN)
 
         await run_for(rig, game.EYE_FRESH_S + 0.2)  # the eye crashed: no more reports
         sent = len(rig.robot.published)
@@ -446,7 +449,7 @@ async def test_camera_lights() -> None:
         check(f"when the eye goes quiet, Pupper stands still within {game.EYE_FRESH_S:g} s", not moving(rig, sent),
               f"sent {moving(rig, sent)[:3]}")
 
-        await look(rig, "back", 0.5)
+        await look(rig, "back", 1.0)
         res = await game.saw(rig.ts, "facing")
         check("'facing' is a red light, at once", res.ok and phase(rig) == game.RED and standing_still(rig), f"got {res}")
         sent = len(rig.robot.published)
@@ -455,6 +458,7 @@ async def test_camera_lights() -> None:
         res = await call(rig, "red_light")
         check("Gemini's red_light then says Pupper was already still, and that the eye did it",
               res.ok and "already standing still" in res.message and "eye" in res.message, f"got {res}")
+        await look(rig, "facing", 0.2)  # (red_light was a stop: the face has to be seen again after it)
         await look(rig, "back", 1.0)
         check("the caller turns away again: the next green light", phase(rig) == game.GREEN and bool(moving(rig, sent)))
         await call(rig, "red_light")  # (a test must not end with Pupper walking)
@@ -480,7 +484,7 @@ async def test_camera_rules() -> None:
         await look(rig, "back", 1.5)
         sent = len(rig.robot.published)
         res = await game.heard(rig.ts, "voice")
-        await look(rig, "back", 0.5)
+        await look(rig, "back", 0.5)  # (no break in the eye's reports: still steady)
         check("a voice does not freeze Pupper in a game by camera", not res.ok and bool(moving(rig, sent)), f"got {res}")
         res = await call(rig, "stop")
         check("the stop tool still stops it: stopping is always allowed", res.ok and phase(rig) == game.RED and standing_still(rig), f"got {res}")
@@ -511,6 +515,46 @@ async def test_camera_rules() -> None:
         g = game.game_of(rig.ts)
         check("Pupper stops by itself at the finish line", g.phase == game.FINISHED and standing_still(rig) and abs(g.walked - 1.0) < 0.05,
               f"phase {g.phase}, walked {g.walked:.2f} m")
+    finally:
+        rig.close()
+
+
+async def test_camera_turn() -> None:
+    print("Lights by camera: what counts as a turn")
+    rig = Rig()
+    try:
+        await game.saw(rig.ts, "unsure")
+        await rig.call("start_game", distance=7, lights="camera")
+        await look(rig, "facing", 0.2)
+        await look(rig, "unsure", game.TURN_S + 1.0)  # the caller looked once, then stood side-on for a while
+        await look(rig, "back", 2.0)
+        check(f"a back more than {game.TURN_S:g} s after the face is not a turn", phase(rig) == game.RED and not moving(rig))
+        await look(rig, "facing", 0.2)
+        await look(rig, "unsure", 1.0)  # side-on for a moment, on the way round
+        await look(rig, "back", 1.0)
+        check("face, a moment side-on, back: a turn", phase(rig) == game.GREEN and bool(moving(rig)))
+        await call(rig, "red_light")
+
+        await look(rig, "facing", 0.3)
+        await call(rig, "stop")  # on red, while the caller faces Pupper
+        sent = len(rig.robot.published)
+        await look(rig, "back", 2.0)
+        check("a stop on red cancels the face the eye saw: the back after it starts nothing",
+              phase(rig) == game.RED and not moving(rig, sent), f"sent {moving(rig, sent)[:3]}")
+
+        await look(rig, "facing", 0.3)
+        await rig.ts.emergency_stop()  # the gamepad e-stop, on red: the motors relax
+        await look(rig, "facing", 0.3)
+        sent = len(rig.robot.published)
+        res = await look(rig, "back", 2.0)
+        check("after an e-stop the eye does not stand Pupper up, and the reply says what would",
+              phase(rig) == game.RED and not moving(rig, sent) and tt.LOCOMOTION_CONTROLLER not in rig.robot.active()
+              and "stand_up" in res.message, f"got {res}; active {rig.robot.active()}")
+        await rig.call("stand_up")
+        await look(rig, "facing", 0.3)
+        await look(rig, "back", 1.0)
+        check("once somebody asked for stand_up, a turn is a green light again", phase(rig) == game.GREEN and bool(moving(rig, sent)))
+        await call(rig, "red_light")
     finally:
         rig.close()
 
@@ -569,7 +613,7 @@ async def test_eye_judgement() -> None:
 TESTS = [test_tools_offered, test_no_game, test_start, test_green_then_red, test_finish, test_nobody_calls_red,
          test_speed, test_other_stops, test_end_and_restart, test_fast_ear,
          test_who_gives_the_green_light, test_camera_start, test_camera_lights, test_camera_rules,
-         test_eye_judgement]
+         test_camera_turn, test_eye_judgement]
 
 
 def main() -> None:

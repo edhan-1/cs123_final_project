@@ -42,8 +42,12 @@ if pgrep -f "[r]os2_control_node" >/dev/null; then
   pgrep -f "[h]ailo_detection" >/dev/null && echo "      its person detector holds the Hailo, so the eye cannot start and games" \
     "by camera are refused. For those: robot/stop.sh, then robot/start.sh again."
 else
-  [ -f "$FOLLOW_ME_DIR/robot/follow_service.py" ] || echo "      no lab 5 follower at $FOLLOW_ME_DIR: the stack's own" \
-    "person detector will hold the Hailo, and games by camera will be refused"
+  follower=""  # the same test as person_follower in gemini_pupper's launch file
+  for d in "$FOLLOW_ME_DIR/robot" "$FOLLOW_ME_DIR"; do
+    [ -f "$d/follow_service.py" ] && [ -f "$d/yolov8n_seg.hef" ] && follower=$d && break
+  done
+  [ -n "$follower" ] || echo "      no lab 5 follower (follow_service.py and yolov8n_seg.hef) in $FOLLOW_ME_DIR:" \
+    "the stack's own person detector will hold the Hailo, and games by camera will be refused"
   echo "[1/3] starting robot stack (about a minute; log $LOG/robot.log)"
   rm -f $LOG/controllers_ready
   setsid nohup bash -c "$ROS; exec ros2 launch $GP/robot/launch/gemini_pupper.launch.py" > $LOG/robot.log 2>&1 < /dev/null &
@@ -60,7 +64,11 @@ for i in $(seq 1 30); do curl -s -o /dev/null localhost:8000/health && break; sl
 curl -s -o /dev/null localhost:8000/health || { echo "game server did not start; see $LOG/server.log"; exit 1; }
 echo "      starting the eye (log $LOG/eye.log)"
 pkill -f "[r]obot/eye.py" 2>/dev/null; rm -f $LOG/eye.jpg
+for i in $(seq 1 10); do pgrep -f "[r]obot/eye.py" >/dev/null || break; sleep 0.5; done  # the old eye must let go of the Hailo first
 setsid nohup bash -c "$ROS; cd $HERE && exec python3 -u $HERE/eye.py" > $LOG/eye.log 2>&1 < /dev/null &
+sleep 5  # opening the Hailo takes a few seconds; if that fails, the eye exits
+if pgrep -f "[r]obot/eye.py" >/dev/null; then echo "      the eye is watching"
+else echo "      THE EYE DID NOT START, so games by camera will be refused (games by voice work):"; tail -3 $LOG/eye.log | sed 's/^/        /'; fi
 
 if [ $KIOSK = 0 ]; then
   echo "[3/3] ready. From a laptop:  ssh -N -L 8000:localhost:8000 pi@<pupper>  then open http://localhost:8000/play in Chrome"

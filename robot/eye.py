@@ -170,7 +170,7 @@ class Reporter:
     def report(self, what: str) -> None:
         try:
             reply = tell(self.server, what)
-        except OSError as error:  # the game server is not running (yet)
+        except Exception as error:  # the game server is not running (yet), or it was stopped half-way through a reply
             if self.reached:
                 print(f"cannot reach the game server at {self.server}: {error}", flush=True)
             self.reached, self.game_on = False, False
@@ -178,7 +178,7 @@ class Reporter:
         self.reached, self.game_on = True, bool(reply.get("camera_game"))
         if reply.get("success"):  # it changed a light
             print(f"saw {what} -> {reply.get('message')}", flush=True)
-        elif what != self.last and self.game_on:
+        elif what != self.last:
             print(f"saw {what}", flush=True)
         self.last = what
 
@@ -215,18 +215,22 @@ def watch(server: str) -> None:
             rclpy.spin_once(node, timeout_sec=0.5)  # wait for a picture
             if not newest:
                 continue  # no camera picture: say nothing, and the robot will notice the silence
-            frame = cv2.imdecode(np.frombuffer(bytes(newest.pop().data), np.uint8), cv2.IMREAD_COLOR)
-            if frame is None:
-                continue
-            if view is None or view.size != (frame.shape[1], frame.shape[0]):
-                view = View(frame.shape[1], frame.shape[0])
-            flat = view.of(frame)
-            people = model.infer(cv2.cvtColor(flat, cv2.COLOR_BGR2RGB))
-            word, caller = see(people)
-            reporter.report(word)
-            if began - saved >= 0.5:  # twice a second is plenty for people to look at
-                save(draw(flat, people, caller, word))
-                saved = began
+            try:
+                frame = cv2.imdecode(np.frombuffer(bytes(newest.pop().data), np.uint8), cv2.IMREAD_COLOR)
+                if frame is None:
+                    continue
+                if view is None or view.size != (frame.shape[1], frame.shape[0]):
+                    view = View(frame.shape[1], frame.shape[0])
+                flat = view.of(frame)
+                people = model.infer(cv2.cvtColor(flat, cv2.COLOR_BGR2RGB))
+                word, caller = see(people)
+                reporter.report(word)
+                if began - saved >= 0.5:  # twice a second is plenty for people to look at
+                    save(draw(flat, people, caller, word))
+                    saved = began
+            except Exception as error:  # one bad look must not end the eye: say nothing (Pupper stands still), try again
+                print(f"this look failed: {type(error).__name__}: {error}", flush=True)
+                time.sleep(1.0)
             reporter.nap(began)
     except KeyboardInterrupt:
         pass

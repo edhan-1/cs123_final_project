@@ -30,10 +30,11 @@ on red, a red light or a voice on green.
 
 "Lights" in the bar picks how the next game is played. By voice: the ear, as
 above. By camera: the caller turns their back for green and faces Pupper for
-red. Then the ear is off and the lights are worked by the eye, a program on the
-robot (robot/eye.py) that watches the caller with Pupper's camera. The eye is
-not in this page: the page only shows the picture the eye looks at and what it
-made of it, so that you can check it.
+red. Then the lights are worked by the eye, a program on the robot
+(robot/eye.py) that watches the caller with Pupper's camera. The eye is not in
+this page: the page only shows the picture the eye looks at and what it made of
+it, so that you can check it. Of the ear, only the word ear stays on, for a
+shouted "red light": stopping is always allowed.
 -->
 <style>
   :root { color-scheme: dark; }
@@ -91,7 +92,7 @@ const save = (key, value) => { try { localStorage.setItem(key, value); } catch {
 
 let mode = saved('ear_mode', 'voice');             // what the ear freezes on: 'voice', 'words' or 'off'
 let lights = saved('lights', 'voice');           // who calls the lights: 'voice' (the ear) or 'camera' (the robot's eye)
-const ear = () => lights === 'camera' ? 'off' : mode;  // by camera the ear has nothing to do
+const ear = () => lights === 'camera' ? 'words' : mode;  // by camera only the word ear listens, for a shouted "red light"
 
 // ------------------------------------------------------------ the status line
 let robotSaidUntil = 0;                          // while this lasts, the line shows the robot's last reply
@@ -133,14 +134,17 @@ $('new').onclick = async () => {
 };
 
 // ------------------------------------------------------------ the eye (a game by camera)
-// Twice a second, ask the robot how the game stands. If a game is on, the bar
-// follows it: Gemini may have started one by camera while the bar said voice.
+// Twice a second, ask the robot how the game stands. When a game starts, the bar
+// follows it once: Gemini may have started one by camera while the bar said
+// voice. After that the bar is yours again, to pick the lights of the next game.
 // By camera, also fetch the picture the eye last looked at.
+let followed = '';                               // the lights of the game the bar last followed ('' = no game)
 async function watchGame() {
   let game;
   try { game = await (await fetch('/game/status')).json(); } catch { return; }
-  const playing = game.phase === 'red light' || game.phase === 'green light';
-  if (playing && game.lights !== lights) setLights(game.lights);
+  const playing = game.phase === 'red light' || game.phase === 'green light' ? game.lights : '';
+  if (playing && playing !== followed && playing !== lights) setLights(playing);
+  followed = playing;
   eyeSees = game.eye;
   gameSays = game.message;
   if (lights !== 'camera') return;

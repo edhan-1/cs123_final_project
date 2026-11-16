@@ -216,12 +216,14 @@ caller's keypoints into a word (`looks`). On the Pi one look takes about 60 ms.
 Four things keep this path honest:
 
 1. **The robot decides what counts.** The eye only reports, like the ear.
-2. **A green light needs a turn.** `facing` first, then `back` for 0.5 s. So a
-   thing that only looks like a back cannot start Pupper, and after any stop
-   (the stop tool, the e-stop, 6 s of walking) the caller turns once more.
+2. **A green light needs a turn.** `facing` first, then within 3 s `back`, for
+   0.5 s. So a thing that only looks like a back cannot start Pupper, nor can
+   a face seen a minute ago. Any stop (the stop tool, the e-stop, 6 s of
+   walking) cancels the face the eye saw: the caller turns once more. And the
+   eye never stands Pupper up: after an e-stop that takes `stand_up`.
 3. **Walking is a stream of `back`s.** The same idea as `cmd_vel_mux`: the game
    forgets a `back` after 0.5 s. If the eye crashes or the camera freezes,
-   Pupper stands still.
+   Pupper stands still. Walking on after a hold takes 0.5 s of `back` again.
 4. **`back` has to be sure; `facing` does not.** `facing` needs one clue (a
    face, or the shoulders the front way round), `back` needs both.
 
@@ -268,9 +270,9 @@ In a game by camera the phases are the same, and the eye takes the ear's place:
 | Change | Gemini (a tool) | The eye (`POST /game/saw`) | The robot, by itself |
 | --- | --- | --- | --- |
 | start a game | `start_game` with `lights: "camera"`, only while the eye is running | (the New game button posts the same) | |
-| red to green | (`green_light` is refused) | `"back"` for 0.5 s, after a `"facing"` | |
+| red to green | (`green_light` is refused) | `"back"` for 0.5 s, begun within 3 s of a `"facing"`, with no stop in between, and Pupper standing | |
 | walking to holding | | `"unsure"` | 0.5 s without a report |
-| holding to walking | | `"back"` | |
+| holding to walking | | `"back"` for 0.5 s | |
 | green to red | `red_light`, `stop` | `"facing"` | the gamepad e-stop, a fall, 6 s with no red light |
 | green to finished, end the game | as by voice | | |
 

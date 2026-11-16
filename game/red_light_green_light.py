@@ -44,8 +44,9 @@ Four things to know before reading on:
   4. Stopping is always allowed; walking has to be earned. A stop is taken from
      anyone at any time. A green light is taken only on red. By voice, only
      from the words "green light", and only from one of the two: the ear while
-     it is listening, else Gemini. By camera, only from the eye, and only for a
-     turn: it must have seen the caller facing Pupper, and then their back.
+     it is listening, else Gemini. By camera, only from the eye, only for a
+     turn (it saw the caller facing Pupper, and right after that their back),
+     and only while Pupper is standing.
 
 After changing this file:  python3 game/test.py   then   python3 game/chat.py
 """
@@ -81,7 +82,8 @@ EAR_ALIVE_S = 5.0  # the page says "listening" every 2 s; this long without it a
 
 # The eye (see saw, below). In a game by camera, robot/eye.py reports what it sees
 # of the caller about ten times a second: "back", "facing" or "unsure".
-BACK_STEADY_S = 0.5  # the eye must see the caller's back for this long, without a break, before a green light
+BACK_STEADY_S = 0.5  # the eye must see the caller's back for this long, without a break, before Pupper walks
+TURN_S = 3.0  # a turn: the back must begin within this long after the eye last saw the caller's face
 EYE_FRESH_S = 0.5  # Pupper walks only while "back" keeps arriving: this long without one and it stands still
 EYE_ALIVE_S = 3.0  # this long without any report and the eye counts as not running
 
@@ -113,9 +115,15 @@ class Game:
     walking_since: float | None = None  # robot.now() when this green light started walking
     hold_until: float = 0.0  # the ear heard a voice: stand still until this time (robot.now())
     # A game by camera only (see saw):
-    faced: bool = False  # the eye has seen the caller facing Pupper since the last green light
-    back_since: float | None = None  # on red: robot.now() when the eye began to see the caller's back
+    faced_at: float | None = None  # robot.now() when the eye last saw the caller facing Pupper (None: not since the last green light)
+    faced_stops: int = 0  # robot.stops at that moment: a stop after it means that face does not count any more
+    back_since: float | None = None  # robot.now() when the eye began to see the caller's back, without a break since
     back_until: float = 0.0  # on green: the eye sees the caller's back, so Pupper may walk until this time
+
+    @property
+    def by_camera(self) -> bool:
+        """Is a game by camera on?"""
+        return self.lights == CAMERA and self.phase in (RED, GREEN)
 
     @property
     def to_go(self) -> float:
@@ -245,7 +253,7 @@ async def green_light(robot: Robot, speed: float | None = None) -> Result:
         return res
     game.phase, game.note = GREEN, ""
     game.walking_since, game.hold_until = None, 0.0
-    game.faced, game.back_since = False, None  # by camera: the next green light needs a new turn
+    game.faced_at = None  # by camera: the next green light needs a new turn
     game.green_stops = robot.stops
     game.greens += 1
     said = (f"Green light: {'walking' if standing else 'standing up, then walking'} straight ahead at {speed:g} m/s"
@@ -309,7 +317,7 @@ async def heard(robot: Robot, what: str) -> Result:
     if what == "listening":
         return Result(True, "the word ear is listening")
     game = game_of(robot)
-    if game.lights == CAMERA and game.phase in (RED, GREEN) and what != "red light":
+    if game.by_camera and what != "red light":
         # Stopping is always allowed, so the words "red light" still count. The rest is the eye's job.
         return Result(False, f"heard {what}, but in this game the lights are called by camera: nothing to do")
     if what == "green light":
@@ -349,16 +357,19 @@ async def saw(robot: Robot, what: str) -> Result:
 
     They only count in a game by camera (start_game's lights). What they do:
 
-      on red     A green light needs a turn. The eye must first see the caller
-                 FACING Pupper, and then their back for BACK_STEADY_S without a
-                 break. So a coat on a chair that looks like a back, or a caller
-                 who never looked, cannot start Pupper. And after any stop (the
-                 stop tool, the e-stop, 6 s of walking) the caller has to turn
-                 around once more.
+      on red     A green light needs a turn. The eye must see the caller FACING
+                 Pupper, and within TURN_S of that their back, for BACK_STEADY_S
+                 without a break. So a coat on a chair that looks like a back, a
+                 caller who never looked, or a face seen a minute ago cannot
+                 start Pupper. Anything that stops Pupper (the stop tool, the
+                 e-stop, 6 s of walking) also cancels the face the eye saw: the
+                 caller has to turn around once more. And the eye never stands
+                 Pupper up: if it is lying down, somebody has to ask for that.
       on green   Pupper walks only while "back" keeps arriving. "unsure", or
                  no report for EYE_FRESH_S (the eye crashed, the camera froze),
-                 and it stands still but the light stays green: it walks on at
-                 the next "back". "facing" is a red light.
+                 and it stands still but the light stays green. It walks on
+                 when the eye has seen the back for BACK_STEADY_S again.
+                 "facing" is a red light.
     """
     if what not in ("back", "facing", "unsure"):
         return Result(False, f"the eye says 'back', 'facing' or 'unsure', not {what!r}")
@@ -366,31 +377,43 @@ async def saw(robot: Robot, what: str) -> Result:
     quiet = now - getattr(robot, "eye_at", -1e9)  # s since the eye's last report
     robot.eye_at, robot.eye_sees = now, what
     game = game_of(robot)
-    if game.lights != CAMERA or game.phase not in (RED, GREEN):
+    if not game.by_camera:
         return Result(False, f"the eye sees {what}, but no game by camera is on: nothing to do")
+
+    # For how long has the eye seen the caller's back, without a break?
+    if what != "back":
+        game.back_since = None
+    elif game.back_since is None or quiet > EYE_FRESH_S:
+        game.back_since = now  # the first "back", or the first after a gap in the reports
+    steady = game.back_since is not None and now - game.back_since >= BACK_STEADY_S
+
     if game.phase == GREEN:
-        if what == "back":
-            game.back_until = now + EYE_FRESH_S
-            return Result(False, "the eye still sees the caller's back: nothing to change")
         if what == "facing":
             res = await red_light(robot)
-            game.faced, game.note = True, "The caller turned around, and Pupper's eye stopped it."
+            game.note = "The caller turned around, and Pupper's eye stopped it."
+            game.faced_at, game.faced_stops = now, robot.stops  # after the stop: this face counts for the next turn
             return res
-        game.back_until = now  # unsure: stand still now, not EYE_FRESH_S from now
-        if game.walking_since is not None:
-            robot.send_speed(0, 0, 0)
-        return Result(False, "the eye is unsure: Pupper holds still until it sees the caller's back again")
+        if steady:
+            game.back_until = now + EYE_FRESH_S
+            return Result(False, "the eye sees the caller's back: Pupper may walk")
+        if what == "unsure":
+            game.back_until = now  # stand still now, not EYE_FRESH_S from now
+            if game.walking_since is not None:
+                robot.send_speed(0, 0, 0)
+        return Result(False, f"Pupper holds still until the eye has seen the caller's back for {BACK_STEADY_S:g} s")
+
     # The light is red.
     if what == "facing":
-        game.faced, game.back_since = True, None
+        game.faced_at, game.faced_stops = now, robot.stops
         return Result(False, "the eye sees the caller facing Pupper: the light stays red")
-    if what == "unsure" or not game.faced:
-        game.back_since = None
-        return Result(False, "the eye has to see the caller facing Pupper, and then their back")
-    if game.back_since is None or quiet > EYE_FRESH_S:
-        game.back_since = now  # the first "back", or the first after a gap
-    if now - game.back_since < BACK_STEADY_S:
-        return Result(False, f"the eye sees the caller's back, but not yet for {BACK_STEADY_S:g} s")
+    turned = (game.faced_at is not None and game.faced_stops == robot.stops  # a face, and no stop since
+              and game.back_since is not None and game.back_since - game.faced_at <= TURN_S)  # and the back right after it
+    if not (steady and turned):
+        return Result(False, f"a green light needs a turn: the caller's face, then within {TURN_S:g} s their back,"
+                             f" for {BACK_STEADY_S:g} s")
+    if robot.state_after_queue != LOCOMOTION:
+        return Result(False, "the eye saw the caller turn, but Pupper is not standing, and the eye does not stand it"
+                             " up: call stand_up first")
     res = await green_light(robot)
     if res.ok:
         game.back_until = now + EYE_FRESH_S
@@ -404,27 +427,23 @@ async def game_status(robot: Robot) -> Result:
         return Result(True, "no game is on. Call start_game to play")
     if game.phase == FINISHED:
         return Result(True, f"game over: {game.result()}. Call start_game to play again")
-    if game.lights == CAMERA:
-        return Result(True, _camera_status(robot, game))
-    doing = ("Pupper is standing still" if game.phase == RED
-             else "Pupper is holding still because it heard a voice" if robot.now() < game.hold_until
-             else "Pupper is walking")
-    return Result(True, f"game on, {game.phase}: {doing}; {game.progress()}; {game.greens} green light(s) so far. {game.note}".strip())
-
-
-def _camera_status(robot: Robot, game: Game) -> str:
-    """game_status for a game by camera: the same, plus what the eye is waiting for."""
-    if not eye_watching(robot):
-        doing = "Pupper is standing still because its eye is not running (a person has to start it: robot/start.sh)"
-    elif game.phase == GREEN:
-        doing = ("Pupper is walking" if robot.now() < game.back_until
-                 else "Pupper is holding still until its eye sees the caller's back again")
-    elif game.faced:
-        doing = "Pupper is standing still, and walks when the caller turns their back"
+    now = robot.now()
+    if game.lights == VOICE:
+        how = ""
+        doing = ("Pupper is standing still" if game.phase == RED
+                 else "Pupper is holding still because it heard a voice" if now < game.hold_until
+                 else "Pupper is walking")
     else:
-        doing = "Pupper is standing still, and waits for the caller to face it and then turn their back"
-    return (f"game on, lights by camera, {game.phase}: {doing}; {game.progress()};"
-            f" {game.greens} green light(s) so far. {game.note}").strip()
+        how = ", lights by camera"
+        doing = ("Pupper is standing still because its eye is not running (a person has to start it: robot/start.sh)"
+                 if not eye_watching(robot)
+                 else "Pupper is not standing, and its eye does not stand it up: it needs stand_up before it can walk"
+                 if robot.state_after_queue != LOCOMOTION
+                 else "Pupper is standing still, and walks when its eye has seen the caller face it and then turn their back"
+                 if game.phase == RED
+                 else "Pupper is walking" if now < game.back_until
+                 else "Pupper is holding still until its eye sees the caller's back again")
+    return Result(True, f"game on{how}, {game.phase}: {doing}; {game.progress()}; {game.greens} green light(s) so far. {game.note}".strip())
 
 
 async def end_game(robot: Robot) -> Result:
@@ -465,7 +484,7 @@ async def start_game_tool(robot: Robot, distance: float = COURSE_DEFAULT_M, ligh
                 " Leave it out unless the person asks for faster or slower.", required=False),
 )
 async def green_light_tool(robot: Robot, speed: float | None = None) -> Result:
-    if game_of(robot).lights == CAMERA and game_of(robot).phase in (RED, GREEN):
+    if game_of(robot).by_camera:
         # By camera, a green light is a turn that the eye saw. Nobody can say it.
         status = await game_status(robot)
         return Result(False, "in this game the lights are called by camera: Pupper walks when its own eye sees the"
