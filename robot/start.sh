@@ -5,6 +5,8 @@
 #   robot/start.sh            robot stack + game server + eye (use from a laptop through an SSH tunnel)
 #   robot/start.sh --kiosk    also show the app full-screen on the robot's own screen. Our Pupper
 #                             has no microphone and the kiosk has no fast ear: play from a laptop.
+#   robot/start.sh --stack-only   only the robot stack (no game server, no eye), for
+#                             robot/drive_both.py: drive this Pupper and another with the arrow keys.
 # Stop everything with robot/stop.sh.
 #
 # This is gemini_pupper/robot/start.sh with two changes. Step 2 starts
@@ -23,6 +25,7 @@ GP=${GEMINI_PUPPER_DIR:-$(dirname "$REPO")/gemini_pupper}
 LOG=/tmp/gemini-pupper; mkdir -p $LOG   # gemini_pupper's log folder: its launch files write there too
 KEY_FILE=${GEMINI_KEY_FILE:-$HOME/.config/gemini-pupper/api_key}
 KIOSK=0; [ "${1:-}" = "--kiosk" ] && KIOSK=1
+STACK_ONLY=0; [ "${1:-}" = "--stack-only" ] && STACK_ONLY=1
 free_port() {  # stop whatever is serving port 8000 (an older robot server)
   local pids; pids=$(ss -ltnpH "sport = :8000" 2>/dev/null | grep -oP "pid=\\K[0-9]+" | sort -u)
   [ -n "$pids" ] && kill $pids 2>/dev/null && sleep 1
@@ -57,6 +60,11 @@ else
   else echo "      controllers still loading after 4 min; see $LOG/robot.log"; fi
 fi
 
+if [ $STACK_ONLY = 1 ]; then  # drive_agent.py drives the legs: the game server must not, too
+  pkill -f "[r]obot/eye.py" 2>/dev/null; pkill -f "[r]obot/server.py" 2>/dev/null; pkill -f "[r]obot/game_server.py" 2>/dev/null; free_port
+  echo "[2/2] stack only (no game server, no eye). Drive with: python3 $HERE/drive_both.py   Stop with robot/stop.sh"
+  exit 0
+fi
 echo "[2/3] starting the game server on localhost:8000 (log $LOG/server.log)"
 pkill -f "[r]obot/server.py" 2>/dev/null; pkill -f "[r]obot/game_server.py" 2>/dev/null; free_port
 setsid nohup bash -c "$ROS; cd $HERE && exec python3 -u $HERE/game_server.py" > $LOG/server.log 2>&1 < /dev/null &

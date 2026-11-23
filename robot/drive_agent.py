@@ -1,0 +1,287 @@
+"""Drive one Pupper from lines on stdin. drive_both.py starts one of these on each robot.
+
+drive_both.py runs this here and, over ssh, on the other robot, and sends both
+the same lines:
+
+    stand            stand up in locomotion mode (about 4 s)
+    speed VX VY WZ   walk: forward m/s, left m/s, counter-clockwise deg/s
+    jump             jump in place (the gamepad's jump), only while standing still
+    stop             stand still now
+    lie              relax the motors: Pupper lies down
+
+It answers with lines of its own:  "state <words>" when its state changes,
+"battery <percent> <volts>" every BATTERY_EVERY_S ("battery wall <volts>" on a
+power supply), and "ok <what happened>" or "no <why not>" after a command.
+
+What keeps it safe:
+- The robot API (gemini_pupper/robot/robot_api.py) does the work, so the gamepad
+  e-stop and fall detection work exactly as in the game.
+- A speed is forgotten after HOLD_S. drive_both.py sends 20 a second; if it
+  stops (it quit, the network dropped, ssh died), Pupper stands still.
+- When stdin closes, Pupper stands still and this program ends.
+- Speeds are clamped to MAX_* below, well inside the robot API's MoveLimits.
+- Below LOW_BATTERY_PCT it won't stand up or jump (walking still works, to bring
+  Pupper back). The robot's own battery monitor shuts the Pi down at 3.1 V a cell.
+- It refuses to start while the game server (port 8000) runs, or while another
+  drive_agent runs: two programs giving the legs orders would fight.
+
+Logs go to /tmp/gemini-pupper/drive.log.
+
+    python3 robot/drive_agent.py --relax   relax the motors once and exit (robot/stop.sh
+                                           uses it when no game server is there to do it)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import logging
+import os
+import re
+import signal
+import socket
+import sys
+import threading
+
+import bootstrap
+import rclpy
+from rclpy.signals import SignalHandlerOptions
+
+bootstrap.add_paths()  # makes gemini_pupper/robot importable
+from robot_api import (  # noqa: E402  (needs the path above)
+    FELL_MESSAGE, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, WALK_READY_S, Robot, state_name,
+)
+
+MAX_VX = 0.4  # m/s forward or back
+MAX_VY = 0.3  # m/s sideways
+MAX_WZ = 60.0  # deg/s turning
+HOLD_S = 0.3  # a speed not heard again within this is forgotten (drive_both sends one every 0.05 s)
+LOG_DIR = "/tmp/gemini-pupper"
+# The robot's battery script: prints "Battery:<tab>86%<tab>19.37V". 0% is 3.3 V a cell (16.5 V).
+BATTERY_SCRIPT = os.path.expanduser("~/pupperv3-monorepo/robot/utils/check_batt_voltage.py")
+BATTERY_EVERY_S = 10.0
+LOW_BATTERY_PCT = 15  # below this: no standing up, no jumping
+
+
+def say(line: str) -> None:
+    """One line to drive_both.py."""
+    print(line, flush=True)
+
+
+def clamp(value: float, limit: float) -> float:
+    return max(-limit, min(limit, value))
+
+
+def port_in_use(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+class Driver:
+    """Turns drive_both.py's lines into robot API calls."""
+
+    def __init__(self, robot: Robot) -> None:
+        self.robot = robot
+        self.speed = (0.0, 0.0, 0.0)
+        self.speed_at = -1.0  # when the last speed line came
+        self.doing = ""  # the job running now, in words ("standing up", "jumping", ...)
+        self.battery = None  # (percent, volts) from the last reading; None until read, or on a power supply
+
+    # ------------------------------------------------------------ what Pupper can do now
+    def busy(self) -> bool:
+        return self.robot.current is not None or not self.robot.commands.empty()
+
+    def can_walk(self) -> bool:
+        """Standing in locomotion mode, nothing else running, and the policy has faded in."""
+        r = self.robot
+        ready = r.walk_since is not None and r.now() - r.walk_since >= WALK_READY_S
+        return r.state_now == LOCOMOTION and not r.fallen and not self.busy() and ready
+
+    def battery_too_low(self) -> str:
+        """Why the battery is too low to stand up or jump, or "" if it is fine (or unknown)."""
+        if self.battery and self.battery[0] < LOW_BATTERY_PCT:
+            pct, volts = self.battery
+            return f"battery {pct}% ({volts:.2f} V) is below {LOW_BATTERY_PCT}%: charge it first"
+        return ""
+
+    def describe(self) -> str:
+        r = self.robot
+        if r.fallen:
+            return "FALLEN: set it upright, then press s"
+        if self.busy():
+            return self.doing or "busy"
+        if self.can_walk():
+            return "standing, ready to walk"
+        if r.state_now == LOCOMOTION:
+            return "standing (press s before walking)"
+        if r.state_now == MOTORS_IDLE:
+            return "lying down (press s to stand up)"
+        return f"in {state_name(r.state_now)} (press s to stand up)"
+
+    # ------------------------------------------------------------ the commands
+    async def queue(self, doing: str, job, seconds: float) -> None:
+        """Run job through the robot's queue, and report how it went."""
+        async def reported():
+            res = await job()
+            say(f"{'ok' if res.ok else 'no'} {doing}: {res.message}")
+            return res
+
+        self.doing = doing
+        await self.robot.queue(doing, reported, seconds, then=LOCOMOTION)
+
+    async def handle(self, line: str) -> None:
+        words = line.split()
+        if not words:
+            return
+        cmd, args = words[0], words[1:]
+        r = self.robot
+        if cmd == "speed" and len(args) == 3:
+            vx, vy, wz = (float(a) for a in args)
+            self.speed = (clamp(vx, MAX_VX), clamp(vy, MAX_VY), clamp(wz, MAX_WZ))
+            self.speed_at = r.now()
+        elif cmd == "stop":
+            self.speed = (0.0, 0.0, 0.0)
+            await r.immediate_stop()
+            say("ok stopped")
+        elif cmd == "stand":  # after a fall, switch_to first checks that Pupper is upright and still
+            if self.busy():
+                say(f"no stand up: busy ({self.doing})")
+                return
+            if self.battery_too_low():
+                say(f"no stand up: {self.battery_too_low()}")
+                return
+            await self.queue("standing up", lambda: r.switch_to(LOCOMOTION_CONTROLLER), WALK_READY_S)
+        elif cmd == "jump":
+            if r.fallen:
+                say(f"no jump: {FELL_MESSAGE}")
+            elif not self.can_walk():
+                say(f"no jump: {self.describe()}")
+            elif self.battery_too_low():
+                say(f"no jump: {self.battery_too_low()}")
+            else:
+                trick = r.tricks.get("jump")
+                if trick is None:
+                    say(f"no jump: no jump trick in gemini_pupper/tricks (have {list(r.tricks)})")
+                    return
+                await self.queue("jumping", lambda: r.play_reference_trick(trick), trick.total_time)
+        elif cmd == "lie":
+            self.speed = (0.0, 0.0, 0.0)
+            await r.immediate_stop()
+            self.doing = "lying down"
+            await r.queue("lying down", lambda: r.switch_to(None), 1.0, then=MOTORS_IDLE)
+        else:
+            say(f"no unknown command: {line.strip()}")
+
+    # ------------------------------------------------------------ running all the time
+    async def send_speeds(self) -> None:
+        """While Pupper can walk, send the speed 20 times a second (0 once it is stale)."""
+        while True:
+            if self.can_walk():
+                fresh = self.robot.now() - self.speed_at < HOLD_S
+                self.robot.send_speed(*(self.speed if fresh else (0.0, 0.0, 0.0)))
+            await asyncio.sleep(1 / LLM_CMD_RATE)
+
+    async def report_state(self) -> None:
+        last = None
+        while True:
+            now = self.describe()
+            if now != last:
+                say(f"state {now}")
+                last = now
+            await asyncio.sleep(0.2)
+
+
+    async def report_battery(self) -> None:
+        """Every BATTERY_EVERY_S: read the battery, remember it, and report it."""
+        while True:
+            line, self.battery = await read_battery()
+            say(line)
+            await asyncio.sleep(BATTERY_EVERY_S)
+
+
+async def read_battery() -> tuple[str, tuple[int, float] | None]:
+    """Read the battery with the robot's own script. Returns the line for drive_both.py,
+    and (percent, volts), or None on a power supply or when it can't be read."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, BATTERY_SCRIPT, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out = (await asyncio.wait_for(proc.communicate(), 5))[0].decode().strip()
+    except (OSError, asyncio.TimeoutError) as e:
+        return f"battery unknown {e}", None
+    found = re.search(r"(\d+)%\s+([\d.]+)V", out)
+    if not found:
+        return f"battery unknown {out.splitlines()[-1] if out else 'no reading'}", None
+    pct, volts = int(found[1]), float(found[2])
+    if volts < 5.0:  # under 5 V: the Pi runs on a power supply, not the battery
+        return f"battery wall {volts}", None
+    return f"battery {pct} {volts}", (pct, volts)
+
+
+def read_stdin(loop: asyncio.AbstractEventLoop, lines: asyncio.Queue) -> None:
+    """In a thread: every line from drive_both.py into the queue, then None when stdin closes."""
+    for line in sys.stdin:
+        loop.call_soon_threadsafe(lines.put_nowait, line)
+    loop.call_soon_threadsafe(lines.put_nowait, None)
+
+
+async def relax(robot: Robot) -> int:
+    """--relax: no controller holds the legs, so Pupper lies down (what drive_both's l does)."""
+    res = await robot.switch_to(None)
+    say(f"{'ok relaxed the motors' if res.ok else 'no could not relax the motors'}: {res.message}")
+    return 0 if res.ok else 1
+
+
+async def main(relax_only: bool) -> int:
+    if not relax_only and port_in_use(8000):
+        say("no the game server is running here (port 8000). Stop it: robot/stop.sh, then robot/start.sh --stack-only")
+        return 1
+    if not relax_only:
+        say((await read_battery())[0])  # once now, so the page shows it even if the stack is down
+    # ROS would take SIGTERM and SIGINT for itself and then not exit; we handle them below.
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    robot = Robot()
+    if not await robot.controller_states():
+        if relax_only:
+            say("ok the robot stack is not running here: nothing to relax")
+            return 0
+        say("no the robot stack is not running here. Start it: robot/start.sh --stack-only")
+        return 1
+    await asyncio.sleep(0.5)  # the robot API looks at which controller holds the legs
+    if relax_only:
+        return await relax(robot)
+    driver = Driver(robot)
+    say("ok connected")
+    lines: asyncio.Queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):  # killed (robot/stop.sh, pkill): stand still, exit
+        loop.add_signal_handler(sig, lines.put_nowait, None)
+    threading.Thread(target=read_stdin, args=(loop, lines), daemon=True).start()
+    tasks = [asyncio.create_task(t) for t in (driver.send_speeds(), driver.report_state(), driver.report_battery())]
+    try:
+        while (line := await lines.get()) is not None:
+            try:
+                await driver.handle(line)
+            except ValueError:
+                say(f"no could not read: {line.strip()}")
+    finally:  # drive_both.py quit, the connection dropped, or we were killed: stand still
+        await robot.immediate_stop()
+        robot.send_speed(0, 0, 0)
+        for t in tasks:
+            t.cancel()
+    return 0
+
+
+if __name__ == "__main__":
+    import os
+
+    os.makedirs(LOG_DIR, exist_ok=True)
+    logging.basicConfig(filename=f"{LOG_DIR}/drive.log", level=logging.INFO,
+                        format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    lock = open(f"{LOG_DIR}/drive.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        say("no another drive_agent is already running on this robot")
+        sys.exit(1)
+    sys.exit(asyncio.run(main(relax_only="--relax" in sys.argv[1:])))

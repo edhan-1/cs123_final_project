@@ -1,0 +1,267 @@
+<!doctype html>
+<!-- The page of robot/drive_both.py: drive both Puppers at once. Served at http://localhost:8020. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Both Puppers</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
+    --key: #ececE8; --key-on: #2f6fde; --key-on-text: #fff;
+    --ok: #2e8b57; --mid: #c98a06; --low: #d0342c; --stop: #d0342c; --stop-text: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --card: #20201f; --text: #ececea; --muted: #9a9a94; --line: #33332f;
+      --key: #2c2c2a; --key-on: #4d8bf0; --key-on-text: #fff;
+      --ok: #4cbb7f; --mid: #e3a92a; --low: #f0605a; --stop: #e0463f; --stop-text: #fff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 32px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .pill { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.on { color: var(--ok); border-color: var(--ok); }
+  .pill.off { color: var(--low); border-color: var(--low); }
+
+  .robots { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .robot { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .robot h2 { font-size: 16px; margin: 0 0 4px; display: flex; justify-content: space-between; gap: 8px; }
+  .state { margin-bottom: 10px; }
+  .state.bad { color: var(--low); font-weight: 600; }
+  .battery { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+  .meter { flex: 1; height: 10px; border-radius: 5px; background: var(--key); overflow: hidden; }
+  .meter span { display: block; height: 100%; width: 0; background: var(--ok); transition: width .4s; }
+  .battery.mid .meter span { background: var(--mid); }
+  .battery.low .meter span { background: var(--low); }
+  .battery.low .reading { color: var(--low); font-weight: 600; }
+  .last { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
+
+  .doing { margin: 18px 0 14px; color: var(--muted); }
+  .doing b { color: var(--text); }
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; }
+  .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); gap: 6px; }
+  .pad [data-hold="ccw"] { grid-column: 1; grid-row: 1; }
+  .pad [data-hold="up"] { grid-column: 2; grid-row: 1; }
+  .pad [data-hold="cw"] { grid-column: 3; grid-row: 1; }
+  .pad [data-hold="left"] { grid-column: 1; grid-row: 2; }
+  .pad [data-hold="down"] { grid-column: 2; grid-row: 2; }
+  .pad [data-hold="right"] { grid-column: 3; grid-row: 2; }
+  button { font: inherit; color: var(--text); background: var(--key); border: 1px solid var(--line);
+           border-radius: 10px; cursor: pointer; touch-action: none; }
+  button.on, button:active { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
+  .pad button { font-size: 22px; }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .actions button { padding: 12px 6px; }
+  .actions kbd { display: block; font-size: 12px; opacity: .7; margin-top: 2px; font-family: inherit; }
+  #stop { grid-column: 1 / -1; background: var(--stop); color: var(--stop-text); border-color: var(--stop);
+          font-weight: 700; font-size: 18px; padding: 14px; }
+  .hands { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .hands h2 { font-size: 16px; margin: 0 0 10px; }
+  .cam { position: relative; width: 100%; max-width: 640px; aspect-ratio: 4 / 3; background: #000; border-radius: 10px;
+         overflow: hidden; margin-bottom: 10px; }
+  .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .cam .label { position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 8px 12px; border-radius: 8px;
+                background: rgba(0,0,0,.6); color: #fff; font-weight: 600; text-align: center; }
+  .cam .label:empty { display: none; }
+  .cam .label[data-gesture="together"], .cam .label[data-gesture="apart"],
+  .cam .label[data-gesture="clockwise"], .cam .label[data-gesture="counterclockwise"] { background: rgba(47,111,222,.85); }
+  .cam .label[data-gesture="fist"] { background: rgba(201,138,6,.9); }
+  #handsPrompt { font-weight: 600; margin: 0 0 10px; }
+  #handsDebug { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 0 0 10px;
+                min-height: 1.5em; overflow-wrap: anywhere; }
+  .hand-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hand-buttons button { padding: 10px 14px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .hands ul { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  .note { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  @media (max-width: 520px) { .controls { grid-template-columns: 1fr; justify-items: center; } .actions { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Drive both puppers</h1>
+    <span id="conn" class="pill">connecting…</span>
+  </header>
+
+  <section class="robots" id="robots"></section>
+
+  <p class="doing">Sending: <b id="doing">nothing yet</b></p>
+
+  <section class="controls">
+    <div class="pad">
+      <button data-hold="ccw" title="circle counter-clockwise, face to face (Q)">↺</button>
+      <button data-hold="up" title="forward (Up arrow)">↑</button>
+      <button data-hold="cw" title="circle clockwise, face to face (E)">↻</button>
+      <button data-hold="left" title="turn left (Left arrow)">←</button>
+      <button data-hold="down" title="back (Down arrow)">↓</button>
+      <button data-hold="right" title="turn right (Right arrow)">→</button>
+    </div>
+    <div class="actions">
+      <button data-cmd="stand">Stand up<kbd>S</kbd></button>
+      <button data-cmd="jump">Jump<kbd>Space</kbd></button>
+      <button data-cmd="lie">Lie down<kbd>L</kbd></button>
+      <button data-cmd="stop" id="stop">STOP <span style="font-weight:400;font-size:13px">(X or Esc)</span></button>
+    </div>
+  </section>
+
+  <section class="hands">
+    <h2>Hand control</h2>
+    <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="handsLabel"></div></div>
+    <p id="handsDebug"></p>
+    <p id="handsPrompt">Turn on the camera to steer both puppers with your hands. Stand them up first (S).</p>
+    <div class="hand-buttons">
+      <button id="camBtn">Start camera</button>
+      <button id="confirmBtn" disabled>Confirm start (Enter)</button>
+      <button id="resetBtn" disabled>New start pose (R)</button>
+    </div>
+    <ul>
+      <li>The puppers start facing each other. Hands together: both walk towards each other. Hands apart: both back away.</li>
+      <li>Turn your hands like a steering wheel: both circle that way around each other, still face to face
+        (Q and E do the same). It assumes they start about 1.5 m apart.</li>
+      <li>A fist: both jump, once per fist (open your hand and make a fist again to jump again).</li>
+      <li>Hands down, back at the start, or out of view: both stand still.</li>
+      <li>Walking by hand stops by itself after 3 s: bring your hands back to the start to go again.</li>
+      <li>The arrow keys and STOP always win over your hands.</li>
+    </ul>
+  </section>
+
+  <p class="note">Stand up first. Hold an arrow to walk or turn, or Q / E to circle, and both stop when you let go. If this
+    page closes or loses its connection, both robots stand still. The gamepad's e-stop (right stick) works as always.
+    Below 15% battery a robot won't stand up or jump.</p>
+</main>
+
+<script>
+const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", q: "ccw", e: "cw" };
+const keyOf = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];  // Q and q alike
+const held = [];  // the arrows held now, newest last: the newest one counts
+let ws = null;
+let handHold = "none", handAt = -1e9;  // the hands' key (hands.js), and when they last said it
+const HAND_STALE_MS = 300;  // a frozen camera or a hidden tab must not leave them walking
+
+// ---------------------------------------------------------------- talking to drive_both.py
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => setConn(true);
+  ws.onclose = () => { setConn(false); setTimeout(connect, 1000); };
+  ws.onmessage = (e) => render(JSON.parse(e.data));
+}
+function send(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
+function sendHold() {
+  if (held.length) return send({ hold: held.at(-1), source: "keys" });  // keys win over hands
+  const hands = performance.now() - handAt < HAND_STALE_MS ? handHold : "none";
+  send({ hold: hands, source: hands === "none" ? "keys" : "hands" });
+}
+setInterval(sendHold, 50);  // 20 a second, held or not: drive_both.py stops both if we go quiet
+
+function setConn(on) {
+  const el = document.getElementById("conn");
+  el.textContent = on ? "connected" : "not connected: the robots stand still";
+  el.className = "pill " + (on ? "on" : "off");
+}
+
+// ---------------------------------------------------------------- what the robots say
+function render(status) {
+  document.getElementById("doing").textContent = status.doing;
+  const box = document.getElementById("robots");
+  box.replaceChildren(...status.robots.map(robotCard));
+}
+function robotCard(r) {
+  const card = el("div", "robot");
+  const title = el("h2");
+  title.append(el("span", "", r.name));
+  card.append(title);
+  const bad = /FALLEN|NOT CONNECTED/.test(r.state);
+  card.append(el("div", "state" + (bad ? " bad" : ""), r.state));
+
+  const b = r.battery;
+  const level = !b || b.wall ? "" : b.pct < 15 ? "low" : b.pct < 40 ? "mid" : "";
+  const bat = el("div", "battery " + level);
+  const meter = el("div", "meter");
+  const fill = el("span");
+  fill.style.width = (b && !b.wall ? b.pct : 0) + "%";
+  meter.append(fill);
+  const reading = !b ? "battery: reading…" : b.wall ? `power supply (${b.volts.toFixed(1)} V)`
+                : `${b.pct}% · ${b.volts.toFixed(2)} V` + (b.pct < 15 ? " · charge it" : "");
+  bat.append(meter, el("span", "reading", reading));
+  card.append(bat, el("div", "last", r.last));
+  return card;
+}
+function el(tag, cls = "", text = "") {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+// ---------------------------------------------------------------- holding and pressing
+function press(dir) {
+  if (!held.includes(dir)) held.push(dir);
+  sendHold();
+  showHeld();
+}
+function release(dir) {
+  const i = held.indexOf(dir);
+  if (i >= 0) held.splice(i, 1);
+  sendHold();
+  showHeld();
+}
+function releaseAll() { held.length = 0; sendHold(); showHeld(); }
+function showHeld() {
+  const now = held.at(-1) || handHold;
+  document.querySelectorAll("[data-hold]").forEach((b) => b.classList.toggle("on", b.dataset.hold === now));
+}
+// What hands.js calls: the hands' key, many times a second, and a command (the jump).
+window.drive = {
+  setHandHold(hold) { if (hold !== handHold) { handHold = hold; showHeld(); } handAt = performance.now(); },
+  command: (cmd) => command(cmd),
+};
+function command(cmd) {
+  if (cmd !== "stand") releaseAll();  // stop, lie down and jump all start from standing still
+  send({ cmd });
+}
+
+addEventListener("keydown", (e) => {
+  if (keyOf(e)) { e.preventDefault(); press(keyOf(e)); return; }
+  const k = e.key.toLowerCase();
+  if (e.key === " ") { e.preventDefault(); if (!e.repeat) command("jump"); }
+  else if (k === "s" && !e.repeat) command("stand");
+  else if (k === "l" && !e.repeat) command("lie");
+  else if (k === "x" || e.key === "Escape") command("stop");
+  else if (e.key === "Enter" && window.hands) { e.preventDefault(); window.hands.confirm(); }
+  else if (k === "r" && window.hands) window.hands.startOver();
+});
+addEventListener("keyup", (e) => {
+  if (keyOf(e)) { e.preventDefault(); release(keyOf(e)); }
+  if (e.key === " ") e.preventDefault();  // so a focused button isn't clicked by the space bar
+});
+addEventListener("blur", releaseAll);  // keys let go while the window can't see them
+document.addEventListener("visibilitychange", () => { if (document.hidden) { releaseAll(); handHold = "none"; } });
+
+document.querySelectorAll("[data-hold]").forEach((b) => {
+  b.addEventListener("pointerdown", (e) => { b.setPointerCapture(e.pointerId); press(b.dataset.hold); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => release(b.dataset.hold));
+});
+document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => command(b.dataset.cmd)));
+document.querySelectorAll("button").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));  // keep focus off buttons
+
+connect();
+</script>
+<script type="module">
+  import { Hands } from "./hands.js";
+  const $ = (id) => document.getElementById(id);
+  window.hands = new Hands(window.drive, {
+    video: document.querySelector(".cam video"), canvas: document.querySelector(".cam canvas"),
+    prompt: $("handsPrompt"), debug: $("handsDebug"), label: $("handsLabel"), camBtn: $("camBtn"), confirmBtn: $("confirmBtn"), resetBtn: $("resetBtn"),
+  });
+  $("camBtn").addEventListener("click", () => window.hands.turnOn());
+  $("confirmBtn").addEventListener("click", () => window.hands.confirm());
+  $("resetBtn").addEventListener("click", () => window.hands.startOver());
+</script>
+</body>
+</html>

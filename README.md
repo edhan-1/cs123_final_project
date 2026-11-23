@@ -32,18 +32,22 @@ web/
   play.html                  the page to play on: the web app in a frame, plus the fast ear
   test_play.js               node web/test_play.js   checks of the ear's logic
 robot/
-  start.sh, stop.sh          start and stop everything on the Pupper
+  start.sh, stop.sh          start and stop everything on the Pupper (--stack-only: the stack alone, for driving)
   game_server.py             Gemini Pupper's robot server, with the game added (--fake: a fake robot)
   eye.py                     the eye: is the caller's back turned? (--image: try it on a saved picture)
   pose.py                    the pose model on the Hailo that the eye looks through
   bootstrap.py               finds gemini_pupper and loads the game on top of it
+  drive_both.py, .html       drive two Puppers at once from a browser: keys, hand gestures, batteries
+  drive_agent.py             what drive_both.py runs on each robot
+  hands.js, gestures.js      the page's hand control: webcam -> MediaPipe hand tracker -> gestures
+  test_gestures.mjs          node robot/test_gestures.mjs   checks of the gestures; nothing moves
 docs/architecture.md
 ```
 
 This repo needs **gemini_pupper next to it** (`~/labs/gemini_pupper`, set up
 with its `robot/setup.sh`). We borrow its robot server, web app, robot API and
 our lab 6 tools, and change nothing in it. If yours is somewhere else, set
-`GEMINI_PUPPER_DIR`. Games by camera also need **follow_me_pupper next to it**
+`GEMINI_PUPPER_DIR`. (On pupper1 all three sit in `~/cs123_group2_final_project`.) Games by camera also need **follow_me_pupper next to it**
 (lab 5; see "The eye" below for why) and the pose model that comes with the
 Pi's Hailo software (`/usr/share/hailo-models/yolov8s_pose_h8l_pi.hef`).
 
@@ -58,6 +62,7 @@ On the Pupper:
 ```bash
 robot/start.sh            # the robot stack and the game server (about a minute)
 robot/stop.sh             # relax the motors and stop everything
+robot/start.sh --stack-only   # instead: the stack alone, for driving (see "Driving two Puppers at once")
 ```
 
 On a laptop, in **Google Chrome**:
@@ -196,6 +201,191 @@ PORT=8001 python3 robot/game_server.py --fake                     # in one termi
 python3 robot/eye.py --pretend --server http://localhost:8001     # in another: type b, f or u
 ```
 
+## Driving two Puppers at once
+
+Not part of the game: two robots moving together, steered from one browser
+page with the keyboard or with hand gestures in front of a webcam. **Both robots
+move**: a person at each one, with a hand near its gamepad (pressing the right
+stick is the e-stop, and it works the whole time).
+
+### The two robots
+
+| | pupper2 | pupper1 |
+| --- | --- | --- |
+| How to reach it | the one we SSH into | from pupper2: `ssh pupper1` (no password; `pi@pupper.local`) |
+| This project | `~/labs/cs123_final_project` | `~/cs123_group2_final_project/cs123_final_project` |
+| Next to it | `gemini_pupper`, `follow_me_pupper` | the same, in the group folder |
+
+pupper1 is shared with other teams: keep our files in the group folder. To copy
+changes there from pupper2:
+
+```bash
+rsync -a --exclude __pycache__ ~/labs/cs123_final_project/ pupper1:cs123_group2_final_project/cs123_final_project/
+```
+
+**`both 'command'`** (on pupper2, `~/.local/bin/both`) runs a command on both
+robots at once, starting in this project's folder on each, with ROS set up.
+Every output line starts with the robot's name. `both -l` runs it only here,
+`both -r` only on pupper1. For example:
+
+```bash
+both 'python3 ~/pupperv3-monorepo/robot/utils/check_batt_voltage.py | tail -1'   # both batteries
+```
+
+### Starting and stopping
+
+```bash
+both 'robot/start.sh --stack-only'   # 1. the robot stack on both, without the game server (about a minute)
+python3 robot/drive_both.py          # 2. on pupper2: the controller (Ctrl-C to quit)
+                                     # 3. on the laptop, in Chrome: http://localhost:8020
+both 'robot/stop.sh'                 # 4. done: relaxes the motors and stops the stack on both
+```
+
+For step 3, VS Code forwards port 8020 by itself (its Ports tab); with plain
+ssh, run `ssh -N -L 8020:localhost:8020 pi@pupper2` on the laptop first.
+
+**Port 8000 is the game, port 8020 is driving.** `robot/start.sh` without
+`--stack-only` starts the game server, and `http://localhost:8000` is then the
+red light, green light page. The driving page is only on 8020, and it refuses
+to drive a robot whose game server is running, so that two programs never give
+the legs orders at once. `--stack-only` on a robot that is already running
+keeps the stack and only stops the game server and the eye.
+
+`robot/stop.sh` relaxes the motors before it stops the stack, also without a
+game server (it uses the robot API). Before that fix, a robot stopped in the
+middle of a drive stayed standing on stiff motors. Press **L** (lie down) on the
+page first anyway.
+
+Start `drive_both.py` after the stacks are up in stack-only mode. If the page's
+cards say `NOT CONNECTED`, read the message under it, fix that, and restart
+`drive_both.py`: it does not reconnect by itself.
+
+### The page
+
+Each robot has a card: what it is doing ("lying down", "standing, ready to
+walk", "FALLEN", ...), its battery (read every 10 s), and the last thing it
+said. Below 15% battery a robot won't stand up or jump; it can still walk, to
+come back. The line under the cards says what both are being told.
+
+| Key | Button | Both puppers |
+| --- | --- | --- |
+| S | Stand up | stand up (about 4 s). Do this first. |
+| hold ↑ / ↓ | ↑ ↓ | walk forward / back at 0.3 m/s |
+| hold ← / → | ← → | turn left / right on the spot at 45°/s |
+| hold Q / E | ↺ ↻ | circle counter-clockwise / clockwise around each other, face to face (see below) |
+| Space | Jump | jump in place (only while standing still) |
+| L | Lie down | relax the motors: lie down |
+| X or Esc | STOP | stop and stand still |
+
+Let go of a key and both stop at once: a browser knows when a key is released.
+
+### Hand control
+
+The panel at the bottom of the page. The laptop needs a webcam, and the
+internet to load the hand tracker (Google's MediaPipe, which runs in the browser:
+no video leaves the laptop).
+
+1. Stand both puppers up (S), facing each other, about 1.5 m apart.
+2. **Start camera**, and allow the camera. Blue lines follow your hands.
+3. Raise both hands, palms open, about shoulder width apart. When the page says
+   so, press **Enter** (or **Confirm start**): that pose is the start, and every
+   gesture is measured from it.
+4. Steer. The label on the video says what the page sees:
+
+| Your hands | Both puppers |
+| --- | --- |
+| closer together than at the start | walk forward: towards each other |
+| further apart | walk back: away from each other |
+| turned 20° like a steering wheel: right hand lower = clockwise, left hand lower = counter-clockwise | circle that way around each other, face to face |
+| back at the start | stand still |
+| dropped, or out of view | stand still |
+| a fist (either hand), held 0.3 s | jump, once per fist: open your hand and make a fist again to jump again |
+
+**R** sets a new start pose. The grey line under the video shows the numbers
+behind each gesture: the turn, the spread, how many fingers look curled on each
+hand, and how your hands were told apart. If a gesture isn't read the way you
+mean it, that line says why.
+
+**Which hand is which.** MediaPipe names each hand left or right, which stays
+correct when your hands are stacked or crossed (going by where they are in the
+picture reads a turn past vertical backwards). It names them as if the picture
+were mirrored, so on some cameras its "Left" is your right hand: the start
+pose, with your hands side by side, learns which name your left hand has. If it
+gives both hands the same name, the page goes by where they are.
+
+The rules, so that the hands can't run away with
+the robots:
+
+- A walking gesture or a fist counts after it has lasted 0.3 s; a stopping one
+  at once. Going straight from one moving gesture to another stands still in
+  between. Hands down wins over a fist (hands often close as they drop), so
+  dropping your hands always stops them and never makes them jump. The Pi allows
+  at most one jump every 2 s, and only while both are standing still.
+- Walking by hand stops by itself after 3 s (`HANDS_WALK_MAX_S` in
+  `drive_both.py`, checked on the Pi, not in the page). Bring your hands back to
+  the start to go again. Nothing sees yet how close the robots are.
+- The keys and STOP always win over the hands. If the camera freezes or the tab
+  is hidden, the hands count as "stand still".
+- The camera works only on `http://localhost:8020`: browsers refuse a camera on
+  a plain `http://` address such as the Pi's.
+
+**Circling** works with the same command for both: facing each other, each
+slides to its own left at 0.2 m/s and turns right, so the pair turns about the
+point between them (clockwise, seen from above). The turn that keeps them face
+to face depends on how far apart they are, which nothing measures yet:
+`ORBIT_RADIUS` in `drive_both.py` assumes 1.5 m (15°/s). Closer than that they
+end up facing outwards, further apart inwards.
+
+### How it works
+
+```
+laptop: drive_both.html (keys, buttons, hands.js + gestures.js)
+   │  WebSocket: the key held, 20 times a second; stand / jump / stop / lie
+   ▼
+pupper2: drive_both.py ── the same line to both, at the same moment ──┐
+   │ stdin                                                    ssh, stdin
+   ▼                                                                   ▼
+pupper2: drive_agent.py                                pupper1: drive_agent.py
+   │  the robot API (gemini_pupper/robot/robot_api.py)                 │
+   ▼                                                                   ▼
+the legs                                                            the legs
+```
+
+What makes it stop by itself:
+
+| If | Then |
+| --- | --- |
+| the page closes, or the laptop sleeps or loses the network | both stand still within 0.25 s |
+| `drive_both.py` quits or crashes, or the ssh to pupper1 drops | that robot stands still within 0.3 s |
+| `drive_agent.py` is stopped (`stop.sh`, Ctrl-C, `pkill`; not `kill -9`) | it stands the robot still, then ends |
+| the gamepad e-stop, or a fall | as in the game: the robot API relaxes it; stand up again with S |
+
+Speeds are capped in the agent (0.4 m/s, 0.3 m/s sideways, 60°/s), well inside
+the robot API's limits. The agent refuses to start next to the game server or
+next to another agent. Logs: `/tmp/gemini-pupper/drive.log` on each robot.
+
+| File | What it is |
+| --- | --- |
+| `robot/drive_both.py` | the controller on pupper2: serves the page, starts the agents, turns keys into speeds (`WALK`, `TURN`, `ORBIT_*`, `HANDS_WALK_MAX_S` at the top). `--solo`: only this robot. `--other HOST`: another robot. |
+| `robot/drive_both.html` | the page: cards, buttons, keys, the hand panel |
+| `robot/hands.js` | the webcam and the hand tracker; the start pose |
+| `robot/gestures.js` | which gesture the hands make (no camera: tested by `test_gestures.mjs`) |
+| `robot/drive_agent.py` | runs on each robot: lines in, robot API calls out, battery and state back. `--relax`: relax the motors and exit (`stop.sh` uses it). |
+| `robot/start.sh --stack-only`, `robot/stop.sh` | start the stack alone; stop and relax |
+
+To try the page without moving anything, run `python3 robot/drive_both.py
+--solo` with no stack running: the card says the stack is not running, and the
+hand panel still shows every gesture.
+
+### Next: AprilTags
+
+Step 2 is to let the robots see each other, so that walking towards each other
+stops at a safe distance and circling keeps them face to face whatever the
+distance. Print four AprilTags of family 36h11, 6 to 8 cm, and stick them flat
+on the robots, without covering the camera: pupper1 front 1, back 2; pupper2
+front 3, back 4. OpenCV on the Pi already detects them, and gemini_pupper has
+the camera's calibration.
+
 ## The rules, as the robot enforces them
 
 They are in `game/red_light_green_light.py`, not in the prompt or the page, so
@@ -235,6 +425,7 @@ In a game by camera, the first three rules hold as they are, and:
 ```bash
 python3 game/test.py     # 124 checks of the rules and of the eye's judgement, on a fake robot with fake time
 node web/test_play.js    # 25 checks of the page's logic in web/play.html (node is in ~/.local/node/bin)
+node robot/test_gestures.mjs   # 18 checks of the hand gestures for the driving page, with made-up hands
 python3 game/chat.py     # play against Gemini in text, on a fake robot in real time
 ```
 
@@ -271,6 +462,13 @@ is no eye either, so a game by camera is refused. It needs the Gemini key
   shoulders are the main clue.
 - **Anyone in the middle of the picture can be the caller.** The eye takes the
   tallest person there. Bystanders should stand to the side.
+- **Driving two Puppers: not tried on the robots yet.** Walking, circling, the
+  jump and the hand gestures have only run against stand-in robots at a desk
+  (the agent did start on both robots and read their batteries). The page and
+  the gestures were tried in Chrome with a webcam. Start with short taps.
+- **Driving is open loop.** Nothing measures where the robots are, so they drift
+  apart from each other's line, and circling assumes they are 1.5 m apart. The
+  AprilTags are the fix.
 - **`start.sh` now starts the stack with our lab 5 follower.** That was not
   tried on the robot before. The follower starts cleanly by itself; the `follow`
   tool is not part of the game.
