@@ -8,6 +8,10 @@ the same lines:
     jump             jump in place (the gamepad's jump), only while standing still
     stop             stand still now
     lie              relax the motors: Pupper lies down
+    hop_on           hop mode: the hop trick (gemini_pupper/tricks/hop) takes the legs and
+                     waits in its bent-knee ready stance (only from standing still)
+    hop              one small, fast hop, back to the ready stance (one more may wait in line)
+    hop_off          stand back up from hop mode (s does too), ready to walk
 
 It answers with lines of its own:  "state <words>" when its state changes,
 "battery <percent> <volts>" every BATTERY_EVERY_S ("battery wall <volts>" on a
@@ -49,7 +53,8 @@ from rclpy.signals import SignalHandlerOptions
 
 bootstrap.add_paths()  # makes gemini_pupper/robot importable
 from robot_api import (  # noqa: E402  (needs the path above)
-    FELL_MESSAGE, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, WALK_READY_S, Robot, state_name,
+    FELL_MESSAGE, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, WALK_READY_S, Result, Robot,
+    state_name,
 )
 
 MAX_VX = 0.4  # m/s forward or back
@@ -60,7 +65,8 @@ LOG_DIR = "/tmp/gemini-pupper"
 # The robot's battery script: prints "Battery:<tab>86%<tab>19.37V". 0% is 3.3 V a cell (16.5 V).
 BATTERY_SCRIPT = os.path.expanduser("~/pupperv3-monorepo/robot/utils/check_batt_voltage.py")
 BATTERY_EVERY_S = 10.0
-LOW_BATTERY_PCT = 15  # below this: no standing up, no jumping
+LOW_BATTERY_PCT = 15  # below this: no standing up, no jumping, no hopping
+HOP_TRICK = "hop"  # the clip trick hop mode plays: ready (loops), hop, stand_up (its exit clip)
 
 
 def say(line: str) -> None:
@@ -117,10 +123,12 @@ class Driver:
             return "standing (press s before walking)"
         if r.state_now == MOTORS_IDLE:
             return "lying down (press s to stand up)"
+        if r.state_now is r.tricks.get(HOP_TRICK):
+            return "hop mode: ready (space hops; H or S stands up)"
         return f"in {state_name(r.state_now)} (press s to stand up)"
 
     # ------------------------------------------------------------ the commands
-    async def queue(self, doing: str, job, seconds: float) -> None:
+    async def queue(self, doing: str, job, seconds: float, then=LOCOMOTION) -> None:
         """Run job through the robot's queue, and report how it went."""
         async def reported():
             res = await job()
@@ -128,7 +136,7 @@ class Driver:
             return res
 
         self.doing = doing
-        await self.robot.queue(doing, reported, seconds, then=LOCOMOTION)
+        await self.robot.queue(doing, reported, seconds, then=then)
 
     async def handle(self, line: str) -> None:
         words = line.split()
@@ -165,6 +173,8 @@ class Driver:
                     say(f"no jump: no jump trick in gemini_pupper/tricks (have {list(r.tricks)})")
                     return
                 await self.queue("jumping", lambda: r.play_reference_trick(trick), trick.total_time)
+        elif cmd in ("hop_on", "hop", "hop_off"):
+            await self.hop_mode(cmd)
         elif cmd == "lie":
             self.speed = (0.0, 0.0, 0.0)
             await r.immediate_stop()
@@ -172,6 +182,52 @@ class Driver:
             await r.queue("lying down", lambda: r.switch_to(None), 1.0, then=MOTORS_IDLE)
         else:
             say(f"no unknown command: {line.strip()}")
+
+    async def hop_mode(self, cmd: str) -> None:
+        """hop_on, hop and hop_off: the hop trick, like the lab's play_trick and interactive_action.
+        Each checks now (state_after_queue: where Pupper will be when its job runs), and the
+        job checks again (state_now), because a stop or a fall can come in between."""
+        r = self.robot
+        trick = r.tricks.get(HOP_TRICK)
+        if trick is None:
+            say(f"no hop mode: no {HOP_TRICK} trick in gemini_pupper/tricks (fetch it with robot/get_trick.py)")
+            return
+        in_hop = r.state_after_queue is trick
+        if cmd == "hop_on":
+            if in_hop:
+                say("ok already in hop mode")
+            elif not self.can_walk():
+                say(f"no hop mode: {self.describe()}")
+            elif self.battery_too_low():
+                say(f"no hop mode: {self.battery_too_low()}")
+            else:
+                async def enter() -> Result:
+                    res = await r.switch_to(trick.controller)  # the trick takes the legs: get_ready, then ready
+                    if not res.ok:
+                        return res
+                    await r.sleep(trick.play_time + 0.3)
+                    if r.fallen:
+                        return Result(False, FELL_MESSAGE)
+                    return Result(True, "in hop mode, in the ready stance")
+                await self.queue("getting ready to hop", enter, trick.play_time + 0.3, then=trick)
+        elif cmd == "hop":
+            if not in_hop:
+                say("no hop: turn hop mode on first (H)")
+            elif not r.commands.empty():
+                say("no hop: one is already waiting")  # one playing and one waiting is enough
+            elif self.battery_too_low():
+                say(f"no hop: {self.battery_too_low()}")
+            else:
+                async def one_hop() -> Result:
+                    if r.state_now is not trick:
+                        return Result(False, "hop mode ended before the hop (a stop, a fall or the e-stop)")
+                    return await r.play_clip(trick, "hop")
+                await self.queue("hopping", one_hop, trick.clip_time_estimate("hop"), then=trick)
+        elif in_hop:  # hop_off: switch_to plays the exit clip (stand_up) on the way out
+            await self.queue("standing up from hop mode", lambda: r.switch_to(LOCOMOTION_CONTROLLER),
+                             trick.clip_length(trick.exit_clip) + WALK_READY_S)
+        else:
+            say("ok not in hop mode")
 
     # ------------------------------------------------------------ running all the time
     async def send_speeds(self) -> None:

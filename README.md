@@ -41,6 +41,9 @@ robot/
   drive_agent.py             what drive_both.py runs on each robot
   hands.js, gestures.js      the page's hand control: webcam -> MediaPipe hand tracker -> gestures
   test_gestures.mjs          node robot/test_gestures.mjs   checks of the gestures; nothing moves
+  jump_record.py             measure Pupper's jumps by listening (moves nothing): delay, tilt, wobble
+training/
+  hop_trick.ipynb            Colab notebook: design and train the hop trick (pupper-mjlab, W&B)
 docs/architecture.md
 ```
 
@@ -273,11 +276,18 @@ come back. The line under the cards says what both are being told.
 | hold ↑ / ↓ | ↑ ↓ | walk forward / back at 0.3 m/s |
 | hold ← / → | ← → | turn left / right on the spot at 45°/s |
 | hold Q / E | ↺ ↻ | circle counter-clockwise / clockwise around each other, face to face (see below) |
-| Space | Jump | jump in place (only while standing still) |
+| Space | Jump | jump in place (only while standing still); in hop mode, one small hop |
+| H | Hop mode | on: both get into the hop trick's ready stance (from standing still). Off (or S): both stand back up |
 | L | Lie down | relax the motors: lie down |
 | X or Esc | STOP | stop and stand still |
 
 Let go of a key and both stop at once: a browser knows when a key is released.
+
+**Hop mode** needs the hop trick on both robots (below). In hop mode both wait in
+a bent-knee ready stance, and Space makes both do one small, fast hop, back to
+the stance. One hop may wait while another plays, so hops can follow each other;
+more presses are refused. Walking, turning, the big jump and hand control are
+off in hop mode. L lies them down from it, and the e-stop works as always.
 
 ### Hand control
 
@@ -377,6 +387,58 @@ To try the page without moving anything, run `python3 robot/drive_both.py
 --solo` with no stack running: the card says the stack is not running, and the
 hand panel still shows every gesture.
 
+### The hop trick (for jump rope)
+
+The course jump is too big and slow for jump rope. We measured it on our robots
+with `robot/jump_record.py` and a slow-motion video: it rises 7-8 cm and is in
+the air 0.25 s, but takes about 0.75 s from crouch to still and lands tilted
+15-23 degrees and turned. So we trained a new clip trick, `hop`, in
+[pupper-mjlab](https://github.com/cs123-stanford/pupper-mjlab) with
+`training/hop_trick.ipynb` (open it in Colab with a G4 GPU): a ready stance that
+loops every 0.1 s, a hop that rises 3.5 cm (about 0.17 s in the air, 0.5 s ready
+to ready), and `stand_up`. Two extra rewards track the body's and feet's height
+above the floor, so the policy can't skip the hop.
+
+**Version 1 did not hop on the robot.** Its first training run (W&B
+`edhan1-stanford-university/mjlab/nj2g7mvn`) scored well in simulation (heights
+within about 5 mm, never fell, WOBBLES but stays up), but on the robot the body
+went up, the feet stayed on the floor and the legs vibrated. Two reasons: its
+"feet" reward tracked the lower-leg links, whose origin is the knee, so the policy
+could straighten its legs instead of leaving the ground; and it chattered (an
+action rate 3-6x that of the course tricks that work on the robot). Version 2 of
+the notebook tracks the foot balls themselves, asks for a gentler push (3 cm dip,
+0.14 s push, 3 cm rise), raises the action-rate penalty from -0.1 to -0.3, and
+adds a gate (section 8b): in simulation, all four feet must leave the ground in
+every hop. Version 2 (run `jlg2mwy2`) passed that check but still kept its feet down on
+the robot, on carpet and on a hard floor: its knee torque fades as the leg extends, so the
+push doesn't leave the floor. Version 3 trains four variants side by side (two people,
+two Colab GPUs): a bigger hop (4.5 cm dip and rise) and/or weaker simulated motors
+(2.2 Nm instead of 3), so the policy learns a harder push than the robot needs; the
+flight check then runs with both motor limits. Version 3 failed in simulation too
+(no time in the air in any hop; the viewer showed it rising on straightened legs,
+feet down): tracking only pays for looking like the reference, so the policy fakes the
+hop. Version 4 pays for flight itself, the way the course jump's training does (the
+walking policy's jump slot, pupper-mjlab's Mystery task): a foot contact sensor, a
+reward only while all four feet are off the ground during the reference's flight
+(`hop_airborne`), and one for upward speed while the reference rises (`hop_push_up`).
+Variants E (3 cm hop) and F (4.5 cm) train side by side; on W&B,
+`Episode_Reward/hop_airborne` above 0 means it flies. Fetch a
+new run into `gemini_pupper/tricks/hop/` only after it passes:
+
+```bash
+python3 robot/get_trick.py edhan1-stanford-university/mjlab/<run-id> --name hop   # in gemini_pupper
+```
+
+Its `trick.yaml` names `hop` and `stand_up` as actions, `stand_up` as the exit
+clip, and a 30 degree tilt e-stop. **A new trained policy needs a TA's OK before
+its first run on a robot** (gemini_pupper's safety rules). Restart
+`drive_both.py` after fetching a trick: the agents read the tricks when they start.
+
+To measure jumps or hops: `both 'python3 robot/jump_record.py --seconds 120'`,
+then make them jump. It reports the tilt and wobble of each landing. Its
+"in the air" estimate (from the leg torques) did not work on the course jump,
+so time spent in the air comes from a slow-motion video for now.
+
 ### Next: AprilTags
 
 Step 2 is to let the robots see each other, so that walking towards each other
@@ -466,6 +528,12 @@ is no eye either, so a game by camera is refused. It needs the Gemini key
   jump and the hand gestures have only run against stand-in robots at a desk
   (the agent did start on both robots and read their batteries). The page and
   the gestures were tried in Chrome with a webcam. Start with short taps.
+- **Hop version 2: not tried on the robot yet.** Run `jlg2mwy2` (hop_v2) passed the
+  flight check in simulation (all four feet leave the ground in every hop; feet
+  heights within about 4 mm) and is installed on pupper2. It is smoother than
+  version 1 but still adds about 3x the extra command jitter of sit_stay_shake, so
+  watch for vibrating legs in the first test. Version 1 kept its feet on the floor
+  and vibrated.
 - **Driving is open loop.** Nothing measures where the robots are, so they drift
   apart from each other's line, and circling assumes they are 1.5 m apart. The
   AprilTags are the fix.

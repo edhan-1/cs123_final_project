@@ -2,3 +2,11 @@ __pycache__/
 *.pyc
 hailort*.log
 .lgd-nfy*
+
+# Not ours to publish: the teaching team's private training repo (the TA's resource)
+training/pupper_mjlab_dev/
+# Test videos (large)
+*.mov
+*.mp4
+# The TA's course page about the private repo above (course material, not ours to publish)
+training/Pupper Default Gait (Copy).html

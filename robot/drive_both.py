@@ -15,7 +15,8 @@ The page (drive_both.html):
     s               stand up (do this first)
     arrow keys      hold to walk forward/back or turn; let go and both stop
     Q / E           hold to circle counter-clockwise / clockwise, face to face
-    space           jump (standing still)
+    space           jump (standing still); in hop mode, one small hop
+    H               hop mode on / off (the hop trick: a ready stance, small fast hops)
     x or Esc        stop        l   lie down
 It shows each robot's state, its battery, and the last thing it said.
 Its "Hand control" panel steers both with gestures in front of the laptop's webcam
@@ -74,7 +75,7 @@ MOVES = {
     "cw": (0.0, ORBIT_SIDE, -ORBIT_TURN, "circling clockwise, face to face"),
     "ccw": (0.0, -ORBIT_SIDE, ORBIT_TURN, "circling counter-clockwise, face to face"),
 }
-COMMANDS = {"stand", "jump", "stop", "lie"}  # passed to both agents as they are
+COMMANDS = {"stand", "jump", "stop", "lie", "hop_on", "hop", "hop_off"}  # passed to both agents as they are
 
 # Where the project is on each robot: ~/labs on pupper2, the group's folder on pupper1.
 # Each robot runs the first drive_agent.py it finds (gemini_pupper must sit next to it).
