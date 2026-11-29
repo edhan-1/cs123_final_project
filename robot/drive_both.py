@@ -16,6 +16,7 @@ The page (drive_both.html):
     arrow keys      hold to walk forward/back or turn; let go and both stop
     Q / E           hold to circle counter-clockwise / clockwise, face to face
     space           jump (standing still); in hop mode, one small hop
+    A / D           jump and turn a quarter turn left / right (standing still; not in hop mode)
     H               hop mode on / off (the hop trick: a ready stance, small fast hops)
     J / B           jump rope mode on / off (needs hop mode) / the rope is at the bottom now
                     (rope_cam.js, rope.js: the webcam follows the turning wrist and times the hops)
@@ -79,6 +80,8 @@ MOVES = {
     "ccw": (0.0, -ORBIT_SIDE, ORBIT_TURN, "circling counter-clockwise, face to face"),
 }
 COMMANDS = {"stand", "jump", "stop", "lie", "hop_on", "hop", "hop_off"}  # passed to both agents as they are
+# the page's jump-turn commands -> the line for both agents (degrees, positive to the left)
+JUMP_TURNS = {"jump_left": "jump_turn 90", "jump_right": "jump_turn -90"}
 
 # Where the project is on each robot: ~/labs on pupper2, the group's folder on pupper1.
 # Each robot runs the first drive_agent.py it finds (gemini_pupper must sit next to it).
@@ -173,8 +176,8 @@ class Controller:
             self.held = self.limit(msg["hold"] if msg["hold"] in MOVES else "none", msg.get("source"), now)
             self.held_at = now
         cmd = msg.get("cmd")
-        if cmd in COMMANDS:
-            if cmd == "jump":
+        if cmd in COMMANDS or cmd in JUMP_TURNS:
+            if cmd == "jump" or cmd in JUMP_TURNS:
                 if now - self.jumped_at < JUMP_GAP_S:
                     return
                 self.jumped_at = now
@@ -184,7 +187,7 @@ class Controller:
                 self.hopped_at = now
             if cmd != "stand":
                 self.held = "none"  # stop, lie and jump all start from standing still
-            self.send_all(cmd)
+            self.send_all(JUMP_TURNS.get(cmd, cmd))
 
     def limit(self, hold: str, source: str | None, now: float) -> str:
         """The key to obey: walking by hand stops after HANDS_WALK_MAX_S, until the hands rest."""

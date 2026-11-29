@@ -6,6 +6,8 @@ the same lines:
     stand            stand up in locomotion mode (about 4 s)
     speed VX VY WZ   walk: forward m/s, left m/s, counter-clockwise deg/s
     jump             jump in place (the gamepad's jump), only while standing still
+    jump_turn DEG    jump and turn DEG degrees (positive: left, at most 90), only while standing
+                     still: the same jump with a turn held, then steps round the rest (jump_turn.py)
     stop             stand still now
     lie              relax the motors: Pupper lies down
     hop_on           hop mode: the hop trick (gemini_pupper/tricks/hop) takes the legs and
@@ -50,16 +52,22 @@ import threading
 import bootstrap
 import rclpy
 from rclpy.signals import SignalHandlerOptions
+from sensor_msgs.msg import Imu
+from std_msgs.msg import Float32MultiArray
 
 bootstrap.add_paths()  # makes gemini_pupper/robot importable
 from robot_api import (  # noqa: E402  (needs the path above)
-    FELL_MESSAGE, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, WALK_READY_S, Result, Robot,
-    state_name,
+    FELL_MESSAGE, LIMITS, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, WALK_READY_S, Result, Robot,
+    reference_message_data, state_name,
 )
+
+from jump_turn import IMU_STALE_S, MAX_DEG, MAX_S, JumpTurn, heading_deg, turned_deg  # noqa: E402
 
 MAX_VX = 0.4  # m/s forward or back
 MAX_VY = 0.3  # m/s sideways
 MAX_WZ = 60.0  # deg/s turning
+JUMP_TURN_WZ = LIMITS.wz_max  # deg/s during a jump-turn only (114, what the policy was trained to); driving keeps MAX_WZ
+JUMP_TURN_SETTLE_S = 1.0  # standing still after a jump-turn before the next command
 HOLD_S = 0.3  # a speed not heard again within this is forgotten (drive_both sends one every 0.05 s)
 LOG_DIR = "/tmp/gemini-pupper"
 # The robot's battery script: prints "Battery:<tab>86%<tab>19.37V". 0% is 3.3 V a cell (16.5 V).
@@ -93,6 +101,18 @@ class Driver:
         self.speed_at = -1.0  # when the last speed line came
         self.doing = ""  # the job running now, in words ("standing up", "jumping", ...)
         self.battery = None  # (percent, volts) from the last reading; None until read, or on a power supply
+        self.heading = None  # (when, degrees): the newest heading from the IMU, for the jump-turn
+        robot.node.create_subscription(Imu, "/imu_sensor_broadcaster/imu", self.on_imu, 10)
+
+    def on_imu(self, msg: Imu) -> None:
+        q = msg.orientation
+        self.heading = (self.robot.now(), heading_deg(q.w, q.x, q.y, q.z))
+
+    def heading_now(self) -> float | None:
+        """The heading in degrees, or None if the IMU has gone quiet."""
+        if self.heading is None or self.robot.now() - self.heading[0] > IMU_STALE_S:
+            return None
+        return self.heading[1]
 
     # ------------------------------------------------------------ what Pupper can do now
     def busy(self) -> bool:
@@ -173,6 +193,8 @@ class Driver:
                     say(f"no jump: no jump trick in gemini_pupper/tricks (have {list(r.tricks)})")
                     return
                 await self.queue("jumping", lambda: r.play_reference_trick(trick), trick.total_time)
+        elif cmd == "jump_turn" and len(args) == 1:
+            await self.jump_turn(float(args[0]))
         elif cmd in ("hop_on", "hop", "hop_off"):
             await self.hop_mode(cmd)
         elif cmd == "lie":
@@ -182,6 +204,63 @@ class Driver:
             await r.queue("lying down", lambda: r.switch_to(None), 1.0, then=MOTORS_IDLE)
         else:
             say(f"no unknown command: {line.strip()}")
+
+    async def jump_turn(self, degrees: float) -> None:
+        """The course jump with a turn held during it, then steps round to the target.
+        Like the jump, it checks now, and the job checks again when it runs."""
+        r = self.robot
+        trick = r.tricks.get("jump")
+        if not 1.0 <= abs(degrees) <= MAX_DEG:  # also refuses nan
+            say(f"no jump-turn: {degrees:g} degrees (needs 1 to {MAX_DEG:g}, left or right)")
+        elif r.fallen:
+            say(f"no jump-turn: {FELL_MESSAGE}")
+        elif not self.can_walk():
+            say(f"no jump-turn: {self.describe()}")
+        elif self.battery_too_low():
+            say(f"no jump-turn: {self.battery_too_low()}")
+        elif trick is None:
+            say(f"no jump-turn: no jump trick in gemini_pupper/tricks (have {list(r.tricks)})")
+        elif self.heading_now() is None:
+            say("no jump-turn: the IMU is not reporting the heading, so it can't tell when to stop")
+        else:
+            self.speed = (0.0, 0.0, 0.0)
+            await self.queue(f"jump-turning {'left' if degrees > 0 else 'right'}",
+                             lambda: self.jump_turn_job(trick, degrees), 0.5 + MAX_S + JUMP_TURN_SETTLE_S)
+
+    async def jump_turn_job(self, trick, degrees: float) -> Result:
+        r = self.robot
+        res = await r.switch_to(LOCOMOTION_CONTROLLER)  # from here to the publish: what play_reference_trick does
+        if not res.ok:
+            return res
+        r.send_speed(0, 0, 0)
+        await r.sleep(0.5)  # settle, standing still
+        before = self.heading_now()
+        if before is None:
+            return Result(False, "no jump-turn: the IMU stopped reporting the heading")
+        plan = JumpTurn(degrees, JUMP_TURN_WZ)
+        turned, last = 0.0, before
+        start = r.now()
+        r.ref_pub.publish(Float32MultiArray(data=reference_message_data(trick)))
+        while True:  # a stop, a fall or the e-stop cancels this job, and the queue then sends zero speed
+            t = r.now() - start
+            heading = self.heading_now()
+            if heading is not None:  # add up the small steps, so it counts past the +-180 seam
+                turned, last = turned + turned_deg(heading, last), heading
+            r.send_speed(0, 0, plan.command(t, None if heading is None else turned))
+            if plan.done(t):
+                break
+            await r.sleep(1 / LLM_CMD_RATE)
+        r.send_speed(0, 0, 0)
+        await r.sleep(max(JUMP_TURN_SETTLE_S, trick.total_time - t))  # never shorter than a plain jump
+        if r.fallen:
+            return Result(False, f"the jump-turn ended in a fall: {FELL_MESSAGE}")
+        heading = self.heading_now()
+        if heading is not None:
+            turned += turned_deg(heading, last)
+        did = f"turned {abs(turned):.0f} of {abs(degrees):.0f} degrees {'left' if turned > 0 else 'right'}"
+        if plan.why_stopped:
+            return Result(False, f"jump-turn stopped early ({did}): {plan.why_stopped}")
+        return Result(True, f"jump-turn done: {did}")
 
     async def hop_mode(self, cmd: str) -> None:
         """hop_on, hop and hop_off: the hop trick, like the lab's play_trick and interactive_action.

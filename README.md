@@ -22,6 +22,8 @@ robot/
   gestures.js                which gesture the hands make
   test_gestures.mjs          node robot/test_gestures.mjs   checks of the gestures; nothing moves
   jump_record.py             measure jumps and hops by listening (moves nothing): delay, tilt, wobble
+  jump_turn.py               the jump-turn: what to command at each moment of it
+  test_jump_turn.py          python3 robot/test_jump_turn.py   checks of the jump-turn; nothing moves
 training/
   hop_trick.ipynb            Colab notebook: design and train the hop trick (pupper-mjlab, W&B)
 ```
@@ -104,6 +106,7 @@ back to you. The line under the cards says what both robots are being told.
 | hold ← / → | ← → | turn left / right on the spot at 45°/s |
 | hold Q / E | ↺ ↻ | circle counter-clockwise / clockwise around each other, face to face (see below) |
 | Space | Jump | jump in place (only while standing still); in hop mode, one small hop |
+| A / D | Jump-turn left / right | jump and turn a quarter turn (only while standing still; not in hop mode; see "The jump-turn") |
 | H | Hop mode | on: both get into the hop trick's ready stance (from standing still). Off (or S): both stand back up |
 | L | Lie down | relax the motors: lie down |
 | X or Esc | STOP | stop and stand still |
@@ -209,6 +212,32 @@ another robot instead of pupper1, and `--port` changes the page's port. The
 speeds (`WALK`, `TURN`, `ORBIT_*`, `HANDS_WALK_MAX_S`) are at the top of the
 file. `drive_agent.py --relax` relaxes the motors and exits (`stop.sh` uses it).
 
+## The jump-turn
+
+**A** and **D** make both robots jump and turn 90 degrees left or right. Nothing
+new is trained. The walking policy that plays the course jump still reads the
+turn command while it jumps, so the agent plays the jump with a turn of 114°/s
+held (the robot API's limit, and the 2 rad/s the policy was trained to). The
+IMU's heading says when to stop, and Pupper steps round whatever the jump did
+not turn. Driving keeps its 60°/s cap.
+
+In simulation (the robot's own policy in MuJoCo; motors of 3.0 and weaker, floor
+friction 0.5 to 1.1, body up to 15% heavier, both directions, 10 runs) it ended
+at 86-91 degrees after 1.0 to 1.3 s, with no falls and a tilt of at most 25
+degrees. The jump itself (its first 0.8 s) gives 33-63 degrees. **Only part of
+that is in the air**: 12-39 degrees. A full 90 degrees in the air would need about 360°/s at
+takeoff, three times what the policy was trained to, so that needs a newly
+trained policy (like the hop) and a TA's OK.
+
+On this robot the plain jump already turns by itself: 5 to 22 degrees to the right
+in six recorded jumps (22 Nov, pupper1), tilting 15-21 degrees.
+
+It stops turning by itself when the heading gets there, after 3 s, or when the IMU
+goes quiet for 0.2 s. STOP, a fall and the e-stop end the turn, but, like the
+plain jump, a jump that has begun plays out. If the laptop sleeps during one, it
+finishes (3 s at most); if the page closes or `drive_both.py` ends, it stops.
+A refused jump-turn says why on the card.
+
 ## The hop trick (for jump rope)
 
 The course jump is too big and slow for jump rope. We measured it on our robots
@@ -287,6 +316,7 @@ gemini_pupper has the camera's calibration.
 ## Testing without the robots
 
 ```bash
+python3 robot/test_jump_turn.py  # 40 checks of the jump-turn, on a stand-in robot (source ROS first for all of them)
 node robot/test_gestures.mjs     # 18 checks of the hand gestures, with made-up hands (node is in ~/.local/node/bin)
 python3 robot/drive_both.py --solo   # with no stack running: the page works, nothing moves
 ```
@@ -300,6 +330,9 @@ panel still shows every gesture.
   circling, the jump and the hand gestures have only run against stand-in robots
   at a desk. The agent did start on both robots and read their batteries, and the
   page and the gestures were tried in Chrome with a webcam. Start with short taps.
+- **The jump-turn has not been tried on a robot.** Its numbers are from simulation,
+  which jumps a little higher than the real robot with full-strength motors. Try it
+  once, on a clear floor, before using it on both robots.
 - **Driving is open loop.** Nothing measures where the robots are, so they drift
   off each other's line, and circling assumes they are 1.5 m apart. The
   AprilTags will fix that.
