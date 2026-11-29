@@ -81,7 +81,7 @@ class FakeRobot:
         self.state_now = self.state_after_queue = da.LOCOMOTION
         self.commands = asyncio.Queue()
         self.sent, self.published, self.jobs = [], [], []
-        self.imu_on, self.on_imu = True, None
+        self.imu_on, self.imu_frozen, self.on_imu = True, False, None
         self.node = SimpleNamespace(create_subscription=lambda _t, _n, cb, _q: setattr(self, "on_imu", cb))
         self.ref_pub = SimpleNamespace(publish=self.published.append)
         self.tricks = {"jump": da_tricks["jump"]}
@@ -95,8 +95,11 @@ class FakeRobot:
             self.t += 0.01
             self.yaw += self.wz * self.turn_share * 0.01
             if self.imu_on:
-                w, x, y, z = quat(self.yaw)
-                self.on_imu(SimpleNamespace(orientation=SimpleNamespace(w=w, x=x, y=y, z=z)))
+                if not self.imu_frozen:  # frozen: messages keep coming, with the last heading
+                    self.seen_yaw = self.yaw
+                w, x, y, z = quat(self.seen_yaw)
+                self.on_imu(SimpleNamespace(orientation=SimpleNamespace(w=w, x=x, y=y, z=z),
+                                            angular_velocity=SimpleNamespace(x=0.0 if self.imu_frozen else self.t, y=0.0, z=0.0)))
 
     def send_speed(self, vx, vy, wz) -> None:
         self.wz = wz
@@ -164,6 +167,27 @@ async def agent_checks() -> None:
     await r.sleep(0.5)
     await d.handle("jump_turn 90")
     check("no IMU refuses it", not r.jobs and "IMU" in said[-1], said)
+
+    r, d = await rig()
+    r.imu_frozen = True
+    await r.sleep(1.0)
+    await d.handle("jump_turn 90")
+    check("a frozen IMU whose messages keep coming refuses it", not r.jobs and "frozen" in said[-1], said)
+    r.imu_frozen = False
+    await r.sleep(2.0)
+    await d.handle("jump_turn 90")
+    check("so does one that froze 2 s ago", not r.jobs and "froze" in said[-1], said)
+
+    r, d = await rig()
+    await d.handle("jump_turn 90")
+    real = r.ref_pub.publish
+    def publish_then_freeze(msg):  # the IMU freezes as the jump starts
+        real(msg)
+        r.imu_frozen = True
+    r.ref_pub = SimpleNamespace(publish=publish_then_freeze)
+    res = await r.jobs[0][1]()
+    check("the IMU freezing mid-jump stops the turn", not res.ok and "IMU" in res.message and r.wz == 0, res)
+    check("within about IMU_FROZEN_S", max(t for t, _, _, wz in r.sent if wz) < 100.6 + da.IMU_FROZEN_S + 0.2)
 
     r, d = await rig()
     await d.handle("jump_turn 90")

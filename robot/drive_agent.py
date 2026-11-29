@@ -8,6 +8,8 @@ the same lines:
     jump             jump in place (the gamepad's jump), only while standing still
     jump_turn DEG    jump and turn DEG degrees (positive: left, at most 90), only while standing
                      still: the same jump with a turn held, then steps round the rest (jump_turn.py)
+    handstand        the handstand kick (gemini_pupper/tricks/handstand), only while standing
+                     still: hind legs up for a moment, back on its feet, ready to walk
     stop             stand still now
     lie              relax the motors: Pupper lies down
     hop_on           hop mode: the hop trick (gemini_pupper/tricks/hop) takes the legs and
@@ -28,6 +30,10 @@ What keeps it safe:
 - Speeds are clamped to MAX_* below, well inside the robot API's MoveLimits.
 - Below LOW_BATTERY_PCT it won't stand up or jump (walking still works, to bring
   Pupper back). The robot's own battery monitor shuts the Pi down at 3.1 V a cell.
+- A stop during the handstand relaxes the motors, because a trick policy plays on
+  otherwise.
+- The IMU can freeze and still send messages (see IMU_FROZEN_S). Then standing up, the
+  jump-turn and the handstand are refused, and a handstand under way relaxes the motors.
 - It refuses to start while the game server (port 8000) runs, or while another
   drive_agent runs: two programs giving the legs orders would fight.
 
@@ -42,6 +48,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import logging
+import math
 import os
 import re
 import signal
@@ -75,6 +82,16 @@ BATTERY_SCRIPT = os.path.expanduser("~/pupperv3-monorepo/robot/utils/check_batt_
 BATTERY_EVERY_S = 10.0
 LOW_BATTERY_PCT = 15  # below this: no standing up, no jumping, no hopping
 HOP_TRICK = "hop"  # the clip trick hop mode plays: ready (loops), hop, stand_up (its exit clip)
+HANDSTAND_TRICK = "handstand"  # the playback trick (training/handstand_trick.ipynb)
+HANDSTANDING = "doing a handstand"  # the job's name, in words
+HANDSTAND_MAX_TILT_DEG = 60.0  # refuse a handstand whose tilt e-stop was raised past the standard one
+# A frozen IMU: when its reads fail, the robot's driver goes on publishing the last sample, so
+# messages keep coming. A healthy IMU repeated itself for 0.33 s at most while Pupper stood
+# (recording of 22 Nov), and one I2C timeout freezes it for about 1 s.
+IMU_FROZEN_S = 0.5  # the same sample for this long: frozen
+IMU_CLEAR_S = 10.0  # no handstand or jump-turn until this long after the last freeze
+# Lying still with the motors off, a healthy IMU repeated itself for up to 2.7 s (same recording).
+STAND_FROZEN_S = 5.0  # the same sample for this long: no standing up, the balance would be blind
 
 
 def say(line: str) -> None:
@@ -102,17 +119,47 @@ class Driver:
         self.doing = ""  # the job running now, in words ("standing up", "jumping", ...)
         self.battery = None  # (percent, volts) from the last reading; None until read, or on a power supply
         self.heading = None  # (when, degrees): the newest heading from the IMU, for the jump-turn
+        self.imu_sample, self.imu_changed_at = None, None  # the newest sample, and when it last changed
+        self.imu_froze_at = None  # when the last freeze was seen
         robot.node.create_subscription(Imu, "/imu_sensor_broadcaster/imu", self.on_imu, 10)
 
     def on_imu(self, msg: Imu) -> None:
         q = msg.orientation
-        self.heading = (self.robot.now(), heading_deg(q.w, q.x, q.y, q.z))
+        now = self.robot.now()
+        self.heading = (now, heading_deg(q.w, q.x, q.y, q.z))
+        g = msg.angular_velocity
+        sample = (q.w, q.x, q.y, q.z, g.x, g.y, g.z)
+        if sample != self.imu_sample:
+            standing_since = self.robot.walk_since  # lying still, it may repeat itself: only count standing
+            if (self.imu_changed_at is not None and standing_since is not None
+                    and now - max(self.imu_changed_at, standing_since) > IMU_FROZEN_S):
+                self.imu_froze_at = now  # it has just thawed
+            self.imu_sample, self.imu_changed_at = sample, now
+
+    def imu_trouble(self) -> str:
+        """Why the IMU can't be trusted for a handstand or a jump-turn, or "" if it looks fine."""
+        now = self.robot.now()
+        if self.imu_changed_at is None:
+            return "the IMU is not reporting"
+        if now - self.imu_changed_at > IMU_FROZEN_S:
+            return f"the IMU is frozen (the same reading for {now - self.imu_changed_at:.1f} s)"
+        if self.imu_froze_at is not None and now - self.imu_froze_at < IMU_CLEAR_S:
+            return f"the IMU froze {now - self.imu_froze_at:.0f} s ago (wait {IMU_CLEAR_S:g} s, or check I2C)"
+        return ""
 
     def heading_now(self) -> float | None:
-        """The heading in degrees, or None if the IMU has gone quiet."""
-        if self.heading is None or self.robot.now() - self.heading[0] > IMU_STALE_S:
+        """The heading in degrees, or None if the IMU has gone quiet, or frozen (see IMU_FROZEN_S)."""
+        now = self.robot.now()
+        if self.heading is None or now - self.heading[0] > IMU_STALE_S or now - self.imu_changed_at > IMU_FROZEN_S:
             return None
         return self.heading[1]
+
+    def imu_blind(self) -> str:
+        """Why it must not stand up: the IMU has said nothing new for STAND_FROZEN_S, or ""."""
+        if self.imu_changed_at is None:
+            return "the IMU is not reporting (it may be starting: try again in a few seconds)"
+        still = self.robot.now() - self.imu_changed_at
+        return f"the IMU is frozen (the same reading for {still:.0f} s): check I2C (robot/preflight.py)" if still > STAND_FROZEN_S else ""
 
     # ------------------------------------------------------------ what Pupper can do now
     def busy(self) -> bool:
@@ -170,14 +217,18 @@ class Driver:
             self.speed_at = r.now()
         elif cmd == "stop":
             self.speed = (0.0, 0.0, 0.0)
-            await r.immediate_stop()
-            say("ok stopped")
+            handstanding = self.busy() and self.doing == HANDSTANDING
+            await r.immediate_stop(relax_playing_trick=handstanding)
+            say("ok stopped: the motors relaxed" if handstanding else "ok stopped")
         elif cmd == "stand":  # after a fall, switch_to first checks that Pupper is upright and still
             if self.busy():
                 say(f"no stand up: busy ({self.doing})")
                 return
             if self.battery_too_low():
                 say(f"no stand up: {self.battery_too_low()}")
+                return
+            if self.imu_blind():
+                say(f"no stand up: {self.imu_blind()}")
                 return
             await self.queue("standing up", lambda: r.switch_to(LOCOMOTION_CONTROLLER), WALK_READY_S)
         elif cmd == "jump":
@@ -195,6 +246,8 @@ class Driver:
                 await self.queue("jumping", lambda: r.play_reference_trick(trick), trick.total_time)
         elif cmd == "jump_turn" and len(args) == 1:
             await self.jump_turn(float(args[0]))
+        elif cmd == "handstand":
+            await self.handstand()
         elif cmd in ("hop_on", "hop", "hop_off"):
             await self.hop_mode(cmd)
         elif cmd == "lie":
@@ -221,7 +274,9 @@ class Driver:
         elif trick is None:
             say(f"no jump-turn: no jump trick in gemini_pupper/tricks (have {list(r.tricks)})")
         elif self.heading_now() is None:
-            say("no jump-turn: the IMU is not reporting the heading, so it can't tell when to stop")
+            say("no jump-turn: the IMU is not reporting the heading (or is frozen), so it can't tell when to stop")
+        elif self.imu_trouble():
+            say(f"no jump-turn: {self.imu_trouble()}")
         else:
             self.speed = (0.0, 0.0, 0.0)
             await self.queue(f"jump-turning {'left' if degrees > 0 else 'right'}",
@@ -261,6 +316,53 @@ class Driver:
         if plan.why_stopped:
             return Result(False, f"jump-turn stopped early ({did}): {plan.why_stopped}")
         return Result(True, f"jump-turn done: {did}")
+
+    async def handstand(self) -> None:
+        """The handstand kick: a playback trick, played once. Like the jump, it checks now,
+        and the job checks the IMU again when it runs."""
+        r = self.robot
+        trick = r.tricks.get(HANDSTAND_TRICK)
+        if trick is None:
+            say(f"no handstand: no {HANDSTAND_TRICK} trick in gemini_pupper/tricks"
+                " (train it with training/handstand_trick.ipynb, then robot/get_trick.py)")
+        elif trick.kind != "policy" or trick.interactive or trick.end_pose != "standing":
+            say("no handstand: the trick must be a playback policy that ends standing")
+        elif math.degrees(trick.max_body_angle) > HANDSTAND_MAX_TILT_DEG + 0.01:
+            say(f"no handstand: its tilt e-stop is {math.degrees(trick.max_body_angle):.0f} degrees"
+                f" (at most {HANDSTAND_MAX_TILT_DEG:g})")
+        elif r.fallen:
+            say(f"no handstand: {FELL_MESSAGE}")
+        elif not self.can_walk():
+            say(f"no handstand: {self.describe()}")
+        elif self.battery_too_low():
+            say(f"no handstand: {self.battery_too_low()}")
+        elif self.imu_trouble():
+            say(f"no handstand: {self.imu_trouble()}")
+        else:
+            self.speed = (0.0, 0.0, 0.0)
+            await self.queue(HANDSTANDING, lambda: self.handstand_job(trick), trick.play_time + 0.3 + WALK_READY_S)
+
+    async def handstand_job(self, trick) -> Result:
+        r = self.robot
+        if self.imu_trouble():
+            return Result(False, f"no handstand: {self.imu_trouble()}")
+        res = await r.switch_to(trick.controller)  # the trick takes the legs, and plays
+        if not res.ok:
+            return res
+        end = r.now() + trick.play_time + 0.3
+        while r.now() < end:  # a fall or the e-stop cancels this job
+            if r.fallen:
+                return Result(False, f"the handstand ended in a fall: {FELL_MESSAGE}")
+            if trouble := self.imu_trouble():  # the policy can't balance on an old reading
+                await r.switch_to(None)
+                return Result(False, f"{trouble}, so the motors relaxed (press s to stand up)")
+            await r.sleep(1 / LLM_CMD_RATE)
+        if r.fallen:
+            return Result(False, f"the handstand ended in a fall: {FELL_MESSAGE}")
+        res = await r.switch_to(LOCOMOTION_CONTROLLER)
+        if not res.ok:
+            return Result(False, f"did a handstand, but could not go back to walking: {res.message}")
+        return Result(True, "did a handstand; standing")
 
     async def hop_mode(self, cmd: str) -> None:
         """hop_on, hop and hop_off: the hop trick, like the lab's play_trick and interactive_action.

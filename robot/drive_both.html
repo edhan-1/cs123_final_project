@@ -116,6 +116,7 @@
       <button data-cmd="jump" id="jumpBtn">Jump<kbd>Space</kbd></button>
       <button data-cmd="jump_left" data-jumpturn>Jump-turn left<kbd>A</kbd></button>
       <button data-cmd="jump_right" data-jumpturn>Jump-turn right<kbd>D</kbd></button>
+      <button data-cmd="handstand" data-jumpturn>Handstand<kbd>K</kbd></button>
       <button data-cmd="lie">Lie down<kbd>L</kbd></button>
       <button id="hopBtn" aria-pressed="false">Hop mode: off<kbd>H</kbd></button>
       <button data-cmd="stop" id="stop">STOP <span style="font-weight:400;font-size:13px">(X or Esc)</span></button>
@@ -274,7 +275,7 @@ window.drive = {
 };
 function command(cmd) {
   if (cmd === "jump" && hopMode) cmd = "hop";  // in hop mode, space and the button hop
-  if ((cmd === "jump_left" || cmd === "jump_right") && hopMode) return;  // no jump-turns in hop mode
+  if (["jump_left", "jump_right", "handstand"].includes(cmd) && hopMode) return;  // not in hop mode
   if (cmd === "stand" || cmd === "lie") setHopMode(false);  // both leave hop mode (stand_up plays first)
   if (cmd !== "stand") releaseAll();  // stop, lie down and jump all start from standing still
   send({ cmd });
@@ -315,6 +316,7 @@ addEventListener("keydown", (e) => {
   else if (k === "l" && !e.repeat) command("lie");
   else if (k === "a" && !e.repeat) command("jump_left");
   else if (k === "d" && !e.repeat) command("jump_right");
+  else if (k === "k" && !e.repeat) command("handstand");
   else if (k === "h" && !e.repeat) toggleHop();
   else if (k === "j" && !e.repeat) toggleRope();
   else if (k === "b" && !e.repeat && window.ropeCam) window.ropeCam.markBottom();

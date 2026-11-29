@@ -24,8 +24,11 @@ robot/
   jump_record.py             measure jumps and hops by listening (moves nothing): delay, tilt, wobble
   jump_turn.py               the jump-turn: what to command at each moment of it
   test_jump_turn.py          python3 robot/test_jump_turn.py   checks of the jump-turn; nothing moves
+  test_handstand.py          python3 robot/test_handstand.py   checks of the handstand command; no ROS, nothing moves
+  preflight.py               python3 robot/preflight.py   go or no-go before testing (I2C, power, tricks); nothing moves
 training/
   hop_trick.ipynb            Colab notebook: design and train the hop trick (pupper-mjlab, W&B)
+  handstand_trick.ipynb      Colab notebook: design and train the handstand kick
 ```
 
 `game/`, `web/` and the rest of `robot/` (`game_server.py`, `eye.py`, `pose.py`,
@@ -107,6 +110,7 @@ back to you. The line under the cards says what both robots are being told.
 | hold Q / E | ↺ ↻ | circle counter-clockwise / clockwise around each other, face to face (see below) |
 | Space | Jump | jump in place (only while standing still); in hop mode, one small hop |
 | A / D | Jump-turn left / right | jump and turn a quarter turn (only while standing still; not in hop mode; see "The jump-turn") |
+| K | Handstand | kick the hind legs up and land on them (only while standing still; not in hop mode; needs the handstand trick, see "The handstand") |
 | H | Hop mode | on: both get into the hop trick's ready stance (from standing still). Off (or S): both stand back up |
 | L | Lie down | relax the motors: lie down |
 | X or Esc | STOP | stop and stand still |
@@ -233,10 +237,44 @@ On this robot the plain jump already turns by itself: 5 to 22 degrees to the rig
 in six recorded jumps (22 Nov, pupper1), tilting 15-21 degrees.
 
 It stops turning by itself when the heading gets there, after 3 s, or when the IMU
-goes quiet for 0.2 s. STOP, a fall and the e-stop end the turn, but, like the
+goes quiet for 0.2 s or freezes for 0.5 s. STOP, a fall and the e-stop end the turn, but, like the
 plain jump, a jump that has begun plays out. If the laptop sleeps during one, it
 finishes (3 s at most); if the page closes or `drive_both.py` ends, it stops.
 A refused jump-turn says why on the card.
+
+## The handstand
+
+**K** makes both robots do a handstand kick: lean onto the front feet, kick the hind
+legs up, land back on them (about 3 s, and it ends standing). **The trick is not trained
+yet**, so K is refused until `gemini_pupper/tricks/handstand/` exists. Train it with
+`training/handstand_trick.ipynb` (Colab, on a GPU: Run all; about 1 h 40 min on a T4). A new
+policy needs a TA's OK before its first run on a robot.
+
+No course trick does this; `stand_downward_dog` (41 degrees, all four feet down) is the
+closest. What we found in MuJoCo, with the course's robot model:
+
+- The pose is no problem: balanced poses on the two front feet exist up to vertical, and
+  take under 1 Nm. **Staying there is**: two ball feet are a line to balance on, and it
+  topples in about 0.16 s. A simple balance controller held it 0.1-1.3 s with the motors'
+  friction and the robot's delays.
+- So it is a kick: the centre of mass is drawn 10 cm behind the front feet, and it falls back
+  onto its hind feet. Replayed with no policy, it landed on its feet in 60 of 60 runs (motor
+  gains x0.6-1.2, motors 2.0-3.0 Nm, body x0.85-1.2, friction 0.35-1.2), with the hind feet
+  14-33 cm up for 0.30-0.54 s, a tilt of at most 51 degrees (e-stop: 60) and the nose never
+  under 6.7 cm. Those runs had perfect sensors and an even start.
+- The reference is what the simulated robot really did, not the joint angles as drawn: in the
+  course's training setup, replayed with no policy (and no pushes), 0 of 48 randomized robots got
+  through the drawn kick before the course's 8 cm cutoff ended the episode, and 21 of 48 through
+  the recorded one (31 with the 12 cm cutoff the notebook trains with). The notebook's gate has
+  not been passed yet: that needs the trained policy, so don't replay the kick on a robot.
+
+What keeps it safe: it needs the same standing start as a jump, the tilt e-stop can't be
+above 60 degrees, and **STOP relaxes the motors** (a trick policy plays on otherwise), so
+Pupper drops. It is refused, or relaxed, when **the IMU is frozen**: when its reads fail,
+the robot's driver goes on publishing the last reading, so messages keep coming. Standing
+up and the jump-turn are refused then, too. The walking policy itself can't tell, and
+**neither can its tilt e-stop**, so run `python3 robot/preflight.py` before testing: on
+29 Nov the I2C bus hung twice (`SDA stuck at low`), once before the stack had even started.
 
 ## The hop trick (for jump rope)
 
@@ -316,7 +354,8 @@ gemini_pupper has the camera's calibration.
 ## Testing without the robots
 
 ```bash
-python3 robot/test_jump_turn.py  # 40 checks of the jump-turn, on a stand-in robot (source ROS first for all of them)
+python3 robot/test_handstand.py  # 33 checks of the handstand command and standing up (needs no ROS)
+python3 robot/test_jump_turn.py  # 44 checks of the jump-turn, on a stand-in robot (source ROS first for all of them)
 node robot/test_gestures.mjs     # 18 checks of the hand gestures, with made-up hands (node is in ~/.local/node/bin)
 python3 robot/drive_both.py --solo   # with no stack running: the page works, nothing moves
 ```
@@ -333,6 +372,8 @@ panel still shows every gesture.
 - **The jump-turn has not been tried on a robot.** Its numbers are from simulation,
   which jumps a little higher than the real robot with full-strength motors. Try it
   once, on a clear floor, before using it on both robots.
+- **The handstand has never run on a robot, and its policy is not trained.** A failed one
+  can pitch over the nose, where the camera and the screen are: use a mat and a spotter.
 - **Driving is open loop.** Nothing measures where the robots are, so they drift
   off each other's line, and circling assumes they are 1.5 m apart. The
   AprilTags will fix that.
