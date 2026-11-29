@@ -59,8 +59,14 @@
   .actions button { padding: 12px 6px; }
   .actions kbd { display: block; font-size: 12px; opacity: .7; margin-top: 2px; font-family: inherit; }
   #hopBtn { grid-column: 1 / -1; }
+  .rope .cam .label[data-hop="1"] { background: rgba(240,160,48,.95); }
+  #ropeBtn[aria-pressed="true"] { background: #f0a030; color: #fff; border-color: #f0a030; }
+  #ropeStatus { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 0 0 10px;
+                min-height: 1.5em; overflow-wrap: anywhere; }
+  .lead { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
+  .lead input { flex: 1; max-width: 260px; }
   #hopBtn[aria-pressed="true"] { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
-  body.hopping .pad, body.hopping .hands { opacity: .4; }
+  body.hopping .pad, body.hopping .hands:not(.rope) { opacity: .4; }
   #stop { grid-column: 1 / -1; background: var(--stop); color: var(--stop-text); border-color: var(--stop);
           font-weight: 700; font-size: 18px; padding: 14px; }
   .hands { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
@@ -135,6 +141,30 @@
     </ul>
   </section>
 
+  <section class="hands rope">
+    <h2>Jump rope</h2>
+    <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="ropeLabel"></div></div>
+    <p id="ropeStatus"></p>
+    <p id="ropePrompt">The person turning the rope faces the camera. Stand the puppers up (S) in the middle of the rope.</p>
+    <div class="hand-buttons">
+      <button id="ropeCamBtn">Start camera</button>
+      <button id="ropeBtn" aria-pressed="false">Jump rope: off (J)</button>
+      <button id="bottomBtn">Rope at the bottom (B)</button>
+      <button id="recalBtn">Forget calibration</button>
+    </div>
+    <label class="lead">Hop this early: <input id="leadInput" type="range" min="0.20" max="0.80" step="0.01" value="0.45">
+      <span id="leadLabel">0.45 s</span></label>
+    <ul>
+      <li>The camera follows the wrist that turns the rope (orange). Each turn, Pupper hops so it is in the air as
+        the rope passes under its feet: it starts the hop "Hop this early" before the rope reaches the bottom.</li>
+      <li>Calibrate: turn steadily and press B each time the rope hits the floor, 3 times or more. Without it, the
+        page assumes the rope is at the bottom when your wrist is at the bottom of its circle.</li>
+      <li>Hops only while the rhythm is steady (0.4 to 1.6 turns a second, for 0.8 s or more) and your wrist is in view.
+        Jump rope mode needs hop mode (J turns it on); H, S, L, STOP and the e-stop work as always.</li>
+      <li>Too early or too late? Slide "Hop this early": later if Pupper lands before the rope arrives, earlier if the rope hits its feet.</li>
+    </ul>
+  </section>
+
   <p class="note">Stand up first. Hold an arrow to walk or turn, or Q / E to circle, and both stop when you let go. If this
     page closes or loses its connection, both robots stand still. The gamepad's e-stop (right stick) works as always.
     Below 15% battery a robot won't stand up or jump.</p>
@@ -149,6 +179,7 @@ const held = [];  // the arrows held now, newest last: the newest one counts
 let ws = null;
 let handHold = "none", handAt = -1e9;  // the hands' key (hands.js), and when they last said it
 let hopMode = false;  // hop mode: space hops; no walking, no hand control
+let ropeMode = false;  // jump rope mode (needs hop mode): the camera times the hops
 const HAND_STALE_MS = 300;  // a frozen camera or a hidden tab must not leave them walking
 
 // ---------------------------------------------------------------- talking to drive_both.py
@@ -231,6 +262,13 @@ function showHeld() {
 window.drive = {
   setHandHold(hold) { if (hold !== handHold) { handHold = hold; showHeld(); } handAt = performance.now(); },
   command: (cmd) => { if (!hopMode) command(cmd); },  // no hand control in hop mode
+  ropeHop() {  // rope_cam.js: the rope reaches the bottom in "Hop this early" seconds
+    if (!(hopMode && ropeMode)) return;
+    send({ cmd: "hop", source: "rope" });
+    const label = document.getElementById("ropeLabel");
+    label.textContent = "Hop!"; label.dataset.hop = "1";
+    setTimeout(() => { label.textContent = ""; label.dataset.hop = "0"; }, 250);
+  },
 };
 function command(cmd) {
   if (cmd === "jump" && hopMode) cmd = "hop";  // in hop mode, space and the button hop
@@ -240,12 +278,24 @@ function command(cmd) {
 }
 function setHopMode(on) {
   hopMode = on;
+  if (!on) setRopeMode(false);  // jump rope mode needs hop mode
   const btn = document.getElementById("hopBtn");
   btn.setAttribute("aria-pressed", String(on));
   btn.firstChild.textContent = on ? "Hop mode: on" : "Hop mode: off";
   document.getElementById("jumpBtn").firstChild.textContent = on ? "Hop" : "Jump";
   document.body.classList.toggle("hopping", on);
   if (on) { held.length = 0; handHold = "none"; showHeld(); }
+}
+function setRopeMode(on) {
+  ropeMode = on;
+  if (window.ropeCam) window.ropeCam.active = on;
+  const btn = document.getElementById("ropeBtn");
+  btn.setAttribute("aria-pressed", String(on));
+  btn.textContent = on ? "Jump rope: on (J)" : "Jump rope: off (J)";
+}
+function toggleRope() {
+  if (!ropeMode && !hopMode) toggleHop();  // jump rope mode needs hop mode: turn it on first
+  setRopeMode(!ropeMode);
 }
 function toggleHop() {
   const on = !hopMode;
@@ -260,6 +310,8 @@ addEventListener("keydown", (e) => {
   else if (k === "s" && !e.repeat) command("stand");
   else if (k === "l" && !e.repeat) command("lie");
   else if (k === "h" && !e.repeat) toggleHop();
+  else if (k === "j" && !e.repeat) toggleRope();
+  else if (k === "b" && !e.repeat && window.ropeCam) window.ropeCam.markBottom();
   else if (k === "x" || e.key === "Escape") command("stop");
   else if (e.key === "Enter" && window.hands) { e.preventDefault(); window.hands.confirm(); }
   else if (k === "r" && window.hands) window.hands.startOver();
@@ -277,12 +329,14 @@ document.querySelectorAll("[data-hold]").forEach((b) => {
 });
 document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => command(b.dataset.cmd)));
 document.getElementById("hopBtn").addEventListener("click", toggleHop);
+document.getElementById("ropeBtn").addEventListener("click", toggleRope);
 document.querySelectorAll("button").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));  // keep focus off buttons
 
 connect();
 </script>
 <script type="module">
   import { Hands } from "./hands.js";
+  import { RopeCam } from "./rope_cam.js";
   const $ = (id) => document.getElementById(id);
   window.hands = new Hands(window.drive, {
     video: document.querySelector(".cam video"), canvas: document.querySelector(".cam canvas"),
@@ -291,6 +345,19 @@ connect();
   $("camBtn").addEventListener("click", () => window.hands.turnOn());
   $("confirmBtn").addEventListener("click", () => window.hands.confirm());
   $("resetBtn").addEventListener("click", () => window.hands.startOver());
+
+  const rope = document.querySelector(".rope");
+  window.ropeCam = new RopeCam(window.drive, {
+    video: rope.querySelector("video"), canvas: rope.querySelector("canvas"),
+    prompt: $("ropePrompt"), status: $("ropeStatus"), camBtn: $("ropeCamBtn"),
+  });
+  $("ropeCamBtn").addEventListener("click", () => window.ropeCam.turnOn());
+  $("bottomBtn").addEventListener("click", () => window.ropeCam.markBottom());
+  $("recalBtn").addEventListener("click", () => window.ropeCam.recalibrate());
+  const lead = $("leadInput");
+  const setLead = () => { window.ropeCam.setLead(Number(lead.value)); $("leadLabel").textContent = `${Number(lead.value).toFixed(2)} s`; };
+  lead.addEventListener("input", setLead);
+  setLead();
 </script>
 </body>
 </html>

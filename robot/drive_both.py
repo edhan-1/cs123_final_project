@@ -17,6 +17,8 @@ The page (drive_both.html):
     Q / E           hold to circle counter-clockwise / clockwise, face to face
     space           jump (standing still); in hop mode, one small hop
     H               hop mode on / off (the hop trick: a ready stance, small fast hops)
+    J / B           jump rope mode on / off (needs hop mode) / the rope is at the bottom now
+                    (rope_cam.js, rope.js: the webcam follows the turning wrist and times the hops)
     x or Esc        stop        l   lie down
 It shows each robot's state, its battery, and the last thing it said.
 Its "Hand control" panel steers both with gestures in front of the laptop's webcam
@@ -47,12 +49,13 @@ from aiohttp import WSMsgType, web
 PORT = 8020  # localhost only: nobody else on the Wi-Fi can drive the robots
 HERE = Path(__file__).resolve().parent
 PAGE = HERE / "drive_both.html"
-SCRIPTS = ("hands.js", "gestures.js")  # the page's hand control, served next to it
+SCRIPTS = ("hands.js", "gestures.js", "rope.js", "rope_cam.js")  # the page's hand control and jump rope mode
 WALK = 0.3  # m/s, forward and back
 TURN = 45.0  # deg/s
 SEND_HZ = 20  # speed lines a second to each agent (an agent forgets a speed after 0.3 s)
 DEADMAN_S = 0.25  # the page sends 20 a second; quiet this long and both stand still
 JUMP_GAP_S = 2.0  # at most one jump this often, however the button is pressed
+HOP_GAP_S = 0.35  # at most one hop this often (keys or jump rope mode); a hop takes about 0.6 s
 # Gestures walk at most this long at a time; then the hands must go back to the start
 # (send "none") before walking again. Nothing yet sees how close the robots are.
 HANDS_WALK_MAX_S = 3.0
@@ -157,6 +160,7 @@ class Controller:
         self.walk_since = None  # when the walking now began (for HANDS_WALK_MAX_S)
         self.hands_spent = False  # hands walked HANDS_WALK_MAX_S: no more until they send "none"
         self.jumped_at = -JUMP_GAP_S
+        self.hopped_at = -HOP_GAP_S
         self.pages: set[web.WebSocketResponse] = set()
 
     def send_all(self, line: str) -> None:
@@ -174,6 +178,10 @@ class Controller:
                 if now - self.jumped_at < JUMP_GAP_S:
                     return
                 self.jumped_at = now
+            if cmd == "hop":
+                if now - self.hopped_at < HOP_GAP_S:
+                    return
+                self.hopped_at = now
             if cmd != "stand":
                 self.held = "none"  # stop, lie and jump all start from standing still
             self.send_all(cmd)
