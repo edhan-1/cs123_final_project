@@ -39,7 +39,7 @@ import cv2
 import numpy as np
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from crowd import LEANS, Crowd, Follower
+from crowd import LEANS, Crowd, Follower  # (move_pupper.py uses LEANS from here)
 from games import GAMES, Average, Game
 
 HERE = Path(__file__).resolve().parent

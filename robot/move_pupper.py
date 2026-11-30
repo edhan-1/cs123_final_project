@@ -3,8 +3,9 @@
 drive_both.py makes one of these. Two programs can move the legs, one at a time: drive_agent.py
 (walking, jumps, tricks) and crowd/tilt_agent.py (the tilt). Both take the same lock, so:
 
-    closed -> open (the QR code is up) -> taking -> live -> giving -> open
+    closed -> open (the QR code is up) -> standing -> taking -> live -> giving -> open
 
+standing: Start was pressed while Pupper was lying: it stands up first, then the crowd takes over.
 taking: drive_agent.py ends (Pupper stands still), tilt_agent.py starts and takes the legs.
 giving: Pupper goes level, the walking policy stands again, and drive_agent.py starts again.
 One robot only (drive_both.py --solo). STOP and the page closing go level; Lie down goes limp.
@@ -23,7 +24,7 @@ CROWD = Path(__file__).resolve().parent.parent / "crowd"
 sys.path.insert(0, str(CROWD))
 import server as crowd_server  # noqa: E402  (crowd/server.py)
 
-READY_S, LIVE_S, GIVE_S = 30.0, 8.0, 8.0  # the longest each change of hands may take
+STAND_S, READY_S, LIVE_S, GIVE_S = 15.0, 30.0, 8.0, 8.0  # the longest each change of hands may take
 NO_PAGE_S = 2.0  # no page open for this long while the crowd has Pupper: level
 
 
@@ -39,10 +40,10 @@ class MovePupper:
 
     def busy(self) -> bool:
         """The crowd has the legs, or they are changing hands: nothing else may move Pupper."""
-        return self.phase in ("taking", "live", "giving")
+        return self.phase in ("standing", "taking", "live", "giving")
 
     def as_dict(self) -> dict:
-        out = {"phase": self.phase, "why": self.why, "lean": self.lean}
+        out = {"phase": self.phase, "why": self.why, "lean": self.lean, "leans": list(crowd_server.LEANS)}
         return {**out, **self.show.state()} if self.show else out
 
     # ------------------------------------------------------------ the QR code and the phones
@@ -87,6 +88,13 @@ class MovePupper:
                 self.level()
             await asyncio.sleep(1 / crowd_server.SEND_HZ)
 
+    def set_lean(self, lean: str) -> None:
+        """How far it tilts. Not while the crowd has it: it would jump to a new limit by surprise."""
+        if lean in crowd_server.LEANS and not self.busy():
+            self.lean = lean
+            if self.show:
+                self.show.follower.share = crowd_server.LEANS[lean]
+
     # ------------------------------------------------------------ the legs
     def go(self) -> None:
         """Let the crowd tilt Pupper. Only from standing still."""
@@ -98,15 +106,50 @@ class MovePupper:
         self.why, self.phase = "", "taking"
         self.change = asyncio.create_task(self.take())
 
+    def start(self) -> None:
+        """One button: stand up if it is lying, then let the crowd tilt Pupper."""
+        if self.phase != "open":
+            return
+        if self.agent.state.startswith("standing, ready to walk"):
+            self.go()
+            return
+        self.why, self.phase = "", "standing"
+        self.change = asyncio.create_task(self.stand())
+
+    async def stand(self) -> None:
+        self.agent.send("stand")
+        before, end = self.agent.last, time.monotonic() + STAND_S
+        while time.monotonic() < end and self.phase == "standing":
+            await asyncio.sleep(0.1)
+            if self.agent.state.startswith("standing, ready to walk"):
+                self.phase = "open"
+                self.go()
+                return
+            if self.agent.last != before and self.agent.last.startswith("no "):
+                self.why = self.agent.last
+                break
+        if self.phase == "standing":
+            self.why = self.why or f"it did not stand up ({self.agent.state})"
+            self.phase = "open"
+
+    def cancel(self, line: str) -> None:
+        """Stop (or Lie down) while it is standing up: no Start any more."""
+        self.phase = "open"
+        self.agent.send(line)
+
     def level(self) -> None:
-        if self.phase == "live":
+        if self.phase == "standing":
+            self.cancel("stop")
+        elif self.phase == "live":
             self.phase = "giving"
             self.show.live = False
             self.show.tell("stop")
             self.change = asyncio.create_task(self.give())
 
     def limp(self) -> None:
-        if self.phase == "live":
+        if self.phase == "standing":
+            self.cancel("lie")
+        elif self.phase == "live":
             self.show.live = False
             self.show.tell("relax")  # tilt_agent.py says when it is limp, and watch() gives the legs back
 

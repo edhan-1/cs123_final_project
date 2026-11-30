@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import fcntl
 import math
+import os
 import signal
 import subprocess
 import sys
@@ -39,7 +40,7 @@ from tilter import KD, KP, LIMP_KD, Tilter
 
 WALK = "gemini_walk"
 FORWARD = {"forward_position_controller": "position", "forward_kp_controller": "kp", "forward_kd_controller": "kd"}
-LOG_DIR = Path("/tmp/gemini-pupper")
+LOG_DIR = Path(os.environ.get("PUPPER_LOG_DIR", "/tmp/gemini-pupper"))  # (the tests use another)
 PARAM_FILE = LOG_DIR / "tilt_controllers.yaml"
 HZ = 100
 START_TILT_DEG, START_OFF_RAD = 10.0, 0.45  # only start this level, and this close to the standing pose

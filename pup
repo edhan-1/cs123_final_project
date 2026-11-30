@@ -1,5 +1,5 @@
 #!/bin/bash
-# One command for everything, from any folder (add --help for the list):  ~/cs123_group2_final_project/cs123_final_project/pup phones
+# One command for everything, from any folder. For the demo:  pup demo
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 cd "$HERE" || exit 1
 ros() {
@@ -9,26 +9,31 @@ ros() {
 }
 what=${1:-help}; [ $# -gt 0 ] && shift
 case "$what" in
+  demo)
+    if [ "${1:-}" = anyway ]; then shift; else
+      python3 robot/preflight.py || { echo; echo "Not starting: see NO-GO above. (pup demo anyway starts it anyway.)"; exit 1; }
+    fi
+    robot/start.sh --stack-only || exit 1
+    grep -q "FAILED" /tmp/gemini-pupper/controllers_ready 2>/dev/null && { echo "Some controllers did not load: pup stop, then pup demo again."; exit 1; }
+    trap 'echo; echo "Ending: Pupper lies down."; robot/stop.sh' EXIT
+    echo; echo "  Open  http://localhost:8020   (Ctrl-C here ends everything)"; echo
+    python3 robot/drive_both.py --solo --demo "$@" ;;
+  phones) exec python3 robot/drive_both.py --solo --demo "$@" ;;
   check)  exec python3 robot/preflight.py ;;
-  phones) exec python3 crowd/server.py --tunnel --bark "$@" ;;
-  game)   exec python3 crowd/server.py --tunnel --robot --bark "$@" ;;
-  stack)  exec robot/start.sh --stack-only ;;
-  estop)  ros; exec python3 robot/keyboard_estop.py ;;
-  drive)  exec python3 robot/drive_both.py --solo "$@" ;;
-  release) ros; exec python3 crowd/tilt_agent.py --release ;;
   stop)   pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[c]rowd/tilt_agent.py" >/dev/null || break; sleep 1; done
           exec robot/stop.sh ;;
+  drive)  exec python3 robot/drive_both.py --solo "$@" ;;
+  both)   exec python3 robot/drive_both.py "$@" ;;
+  stack)  exec robot/start.sh --stack-only ;;
+  estop)  ros; exec python3 robot/keyboard_estop.py ;;
+  release) ros; exec python3 crowd/tilt_agent.py --release ;;
   *) cat <<'H'
-pup phones    the crowd game on phones and the screen only: nothing moves
-pup check     is the robot OK to use? (nothing moves)
+pup demo      the whole demo. One page: http://localhost:8020. Ctrl-C ends everything.
+pup stop      everything off; Pupper lies down
 
-With the real Pupper, one terminal each:
-pup stack     1. the robot stack (wait for 16/16)
-pup estop     2. the keyboard e-stop: any key drops Pupper
-pup drive     3. the big page, http://localhost:8020: everything, Move Pupper too
-                 (how far it tilts: pup drive --lean small, big or wild; small if you don't say)
-pup game      instead of drive: only Move Pupper, http://localhost:8031 (stand it up with pup drive first)
-pup stop      the end: level, lie down, everything off
+pup phones    the same page without the robot: nothing moves
+pup check     is the robot OK to use?
+(for building: pup stack, drive, both, estop, release)
 H
   ;;
 esac

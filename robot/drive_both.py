@@ -191,6 +191,9 @@ class Controller:
         self.hopped_at = -HOP_GAP_S
         self.pages: set[web.WebSocketResponse] = set()
         self.move = None  # Move Pupper (move_pupper.py), with --solo
+        self.estop = None  # the page's E-STOP (estop_agent.py), with --solo
+        self.estop_listeners = 0  # how many programs on Pupper would hear it
+        self.demo = False  # --demo: a page with only Move Pupper on it
         self.bamboo_lock = False
         self.bamboo_armed = False
         self.bamboo_exit_at = None
@@ -209,6 +212,16 @@ class Controller:
             self.held = self.limit(msg["hold"] if msg["hold"] in MOVES else "none", msg.get("source"), now)
             self.held_at = now
         cmd = msg.get("cmd")
+        if cmd == "estop":  # before anything else, whatever is going on
+            if self.estop and self.estop.returncode is None:
+                self.estop.stdin.write(b"stop\n")
+            self.held = "none"
+            if self.move and self.move.phase == "standing":
+                self.move.cancel("lie")
+            return
+        if self.move and cmd == "move_lean":
+            self.move.set_lean(str(msg.get("lean")))
+            return
         if self.move and self.move_pupper(cmd):
             return
         if cmd == "bamboo_on":
@@ -259,9 +272,9 @@ class Controller:
         """Move Pupper's commands. True: nothing else may happen (it was one, or the crowd has the legs)."""
         if cmd in ("move_open", "move_close"):
             asyncio.create_task(self.move.open() if cmd == "move_open" else self.move.close())
-        elif cmd == "move_go":
+        elif cmd in ("move_go", "move_start"):
             if not self.bamboo_lock and self.held == "none":
-                self.move.go()
+                (self.move.go if cmd == "move_go" else self.move.start)()
         elif cmd in ("move_level", "stop") and (cmd == "move_level" or self.move.busy()):
             self.move.level()
         elif cmd == "lie" and self.move.busy():
@@ -301,6 +314,12 @@ class Controller:
             self.send_all(f"speed {vx} {vy} {wz:.1f}")
             await asyncio.sleep(1 / SEND_HZ)
 
+    async def listen_estop(self) -> None:
+        async for raw in self.estop.stdout:
+            kind, _, n = raw.decode(errors="replace").strip().partition(" ")
+            if kind == "listeners" and n.isdigit():
+                self.estop_listeners = int(n)
+
     async def show_status(self) -> None:
         """Five times a second: every robot's state and battery to every open page."""
         while True:
@@ -313,7 +332,8 @@ class Controller:
                 self.held = "none"
             status = json.dumps({"doing": self.doing()[3], "robots": [a.as_dict() for a in self.agents],
                                  "bamboo": self.bamboo_lock, "bamboo_armed": self.bamboo_armed, "bamboo_solo": len(self.agents) == 1,
-                                 "move": self.move.as_dict() if self.move else None})
+                                 "move": self.move.as_dict() if self.move else None, "demo": self.demo,
+                                 "estop": self.estop_listeners if self.estop and self.estop.returncode is None else None})
             if self.move and self.pages:
                 self.move.page_at = time.monotonic()
             for ws in list(self.pages):
@@ -454,6 +474,10 @@ async def main(args: argparse.Namespace) -> None:
     ctl = Controller(agents)
     if args.solo:
         ctl.move = MovePupper(agents[0], args.lean, args.mirror)
+        ctl.demo = args.demo
+        ctl.estop = await asyncio.create_subprocess_exec(
+            "bash", "-c", "source /opt/ros/jazzy/setup.bash; export ROS_LOCALHOST_ONLY=1; exec python3 -u " + str(HERE / "estop_agent.py"),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     app = web.Application()
     app["controller"] = ctl
     app.router.add_get("/", page)
@@ -476,6 +500,10 @@ async def main(args: argparse.Namespace) -> None:
     print(f"Driving {', '.join(a.name for a in agents)}. Open http://localhost:{args.port} in a browser"
           f" (VS Code: Ports tab; ssh: -L {args.port}:localhost:{args.port}). Ctrl-C to quit.", flush=True)
     tasks = [asyncio.create_task(ctl.send_speeds()), asyncio.create_task(ctl.show_status())]
+    if ctl.estop:
+        tasks.append(asyncio.create_task(ctl.listen_estop()))
+    if args.demo:
+        await ctl.move.open()
     try:
         ended = asyncio.Event()  # Ctrl-C, robot/stop.sh, or the terminal closing: never leave Move Pupper's tunnel open
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -487,6 +515,12 @@ async def main(args: argparse.Namespace) -> None:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*(a.close() for a in agents))
+        if ctl.estop and ctl.estop.returncode is None:
+            ctl.estop.stdin.close()
+            try:
+                await asyncio.wait_for(ctl.estop.wait(), 3)
+            except asyncio.TimeoutError:
+                ctl.estop.terminate()
         await watch_runner.cleanup()
         await runner.cleanup()
         for a in agents:
@@ -497,6 +531,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Drive this Pupper and another one at once from a browser.")
     parser.add_argument("--other", default="pupper1", help="the other robot's ssh name (default: pupper1)")
     parser.add_argument("--solo", action="store_true", help="drive only this robot")
+    parser.add_argument("--demo", action="store_true", help="with --solo: a page with only Move Pupper on it, its QR code up")
     parser.add_argument("--lean", choices=LEANS, default="small", help="Move Pupper: how far it tilts")
     parser.add_argument("--mirror", action="store_true", help="Move Pupper: the audience faces Pupper's nose")
     parser.add_argument("--port", type=int, default=PORT, help=f"the page's port (default {PORT})")

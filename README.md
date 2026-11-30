@@ -524,11 +524,18 @@ python3 crowd/server.py --self-signed               # no internet: phones on the
 python3 crowd/test_crowd.py                         # 120 checks; no robot, no ROS
 ```
 
-**On the big page** (`drive_both.py --solo`, or `pup drive`): the Move Pupper panel has the QR code, the
-average, **Go** and **Level**. Go hands the legs from `drive_agent.py` to `tilt_agent.py`, Level (or STOP,
-or closing the page) hands them back; only one program has them at a time (`robot/move_pupper.py`). Add
-`--lean small`, `big` or `wild`. `pup` works from any folder and lists everything; `pup phones` is the
-phones and the screen only. The rest of this section is about the page on its own (`crowd/server.py`):
+**For the demo, one command:** `pup demo`, then http://localhost:8020. It checks the robot
+(`robot/preflight.py`), starts the stack, and opens one page with only Move Pupper on it: the QR code,
+the average, **Start** (stands Pupper up, then the crowd has it), **Stop** (level), **Lie down**, the
+tilt's size, and a big **E-STOP** (or Backspace). "More moves" brings back the rest. Ctrl-C ends
+everything: level, lie down, stack off. `pup phones` is the same page without the robot; `pup stop` stops
+whatever is running. `pup` works from any folder.
+
+The E-STOP (`robot/estop_agent.py`) sends what the gamepad's right stick sends, and takes the stiffness from
+Move Pupper's controllers itself. It comes over the Wi-Fi, so keep a working gamepad at hand when there is one.
+
+How it works: Go and Level hand the legs between `drive_agent.py` and `tilt_agent.py`; only one program has them
+at a time (`robot/move_pupper.py`). The rest of this section is about the page on its own (`crowd/server.py`):
 
 Open http://localhost:8031 (VS Code's Ports tab) on the computer with the projector: it shows the
 QR code, and **Go**, **Level** and **Relax**. Each phone gets a dog's name. For now only **Average** is
