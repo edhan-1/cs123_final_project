@@ -31,6 +31,10 @@ api.Result, api.Robot = Result, object
 api.FELL_MESSAGE, api.LLM_CMD_RATE, api.LIMITS = "it fell", 20.0, SimpleNamespace(wz_max=114.0)
 api.LOCOMOTION, api.LOCOMOTION_CONTROLLER, api.MOTORS_IDLE, api.WALK_READY_S = "locomotion", "gemini_walk", "motors idle", 4.2
 api.reference_message_data, api.state_name = lambda t: [], str
+api.SAFE_TILT_DEG, api.SAFE_GYRO_RAD_S = 20.0, 0.5
+tricks = ModuleType("tricks")
+tricks.REFERENCE_SETTLE_S, tricks.reference_message_data = 1.2, lambda t: [0.8]
+sys.modules["tricks"] = tricks
 boot = ModuleType("bootstrap")
 boot.add_paths = lambda: None
 sys.modules.update({"robot_api": api, "bootstrap": boot})

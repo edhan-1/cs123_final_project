@@ -12,6 +12,7 @@ the drive page, or the jump tool). For every jump it prints:
     python3 robot/jump_record.py                 until Ctrl-C
     python3 robot/jump_record.py --seconds 120   for two minutes
     python3 robot/jump_record.py --analyze ~/jump_tests/<folder>    again, from a recording
+    python3 robot/jump_record.py --hop           the hop trick's hops instead (hop mode, space)
     both 'python3 robot/jump_record.py --seconds 120'               on both robots at once
 
 How "in the air" is found: this IMU sends no accelerometer readings, so we use the
@@ -43,6 +44,7 @@ STILL_TILT = 3.0  # deg: ... within this of the tilt before the jump ...
 STILL_FOR_S = 0.3  # ... for this long
 G = 9.81
 REFERENCE_TOPIC = "/gemini_walk/reference_trick"  # the robot API sends the jump here
+HOP_CLIP_TOPIC = "/trick_hop/clip"  # ... and a hop here: the clip name "hop" (--hop)
 OUT_DIR = Path.home() / "jump_tests"
 
 
@@ -164,12 +166,12 @@ def analyse_folder(folder: Path) -> str:
 
 
 # ------------------------------------------------------------ listening to the robot
-def record(seconds: float | None) -> None:
+def record(seconds: float | None, hops: bool = False) -> None:
     import rclpy
     from rclpy.node import Node
     from rcl_interfaces.msg import Log
     from sensor_msgs.msg import Imu, JointState
-    from std_msgs.msg import Float32MultiArray
+    from std_msgs.msg import Float32MultiArray, String
 
     rclpy.init()
     node = Node("jump_record")
@@ -189,9 +191,11 @@ def record(seconds: float | None) -> None:
         imu_rows.append([t, q.x, q.y, q.z, q.w, w.x, w.y, w.z])
         imu.append((t, tilt_deg(q.x, q.y), math.sqrt(w.x ** 2 + w.y ** 2 + w.z ** 2)))
 
-    def on_command(_m) -> None:
+    def on_command(m) -> None:
+        if hops and getattr(m, "data", "") != "hop":
+            return  # another clip of the hop trick (its ready loop, or stand_up)
         commands.append(time.monotonic())
-        print(f"  jump command at {datetime.now():%H:%M:%S}", flush=True)
+        print(f"  {'hop' if hops else 'jump'} command at {datetime.now():%H:%M:%S}", flush=True)
 
     def on_log(m: Log) -> None:
         if "Emergency stop triggered" in m.msg:
@@ -199,7 +203,10 @@ def record(seconds: float | None) -> None:
 
     node.create_subscription(JointState, "/joint_states", on_joints, 500)
     node.create_subscription(Imu, "/imu_sensor_broadcaster/imu", on_imu, 500)
-    node.create_subscription(Float32MultiArray, REFERENCE_TOPIC, on_command, 10)
+    if hops:
+        node.create_subscription(String, HOP_CLIP_TOPIC, on_command, 10)
+    else:
+        node.create_subscription(Float32MultiArray, REFERENCE_TOPIC, on_command, 10)
     node.create_subscription(Log, "/rosout", on_log, 100)
 
     host = socket.gethostname()
@@ -233,5 +240,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Measure Pupper's jumps by listening; moves nothing.")
     p.add_argument("--seconds", type=float, help="stop after this long (default: until Ctrl-C)")
     p.add_argument("--analyze", type=Path, help="print the numbers for a saved recording instead")
+    p.add_argument("--hop", action="store_true", help="time the hop trick's hops (hop mode) instead of the jump")
     a = p.parse_args()
-    print(analyse_folder(a.analyze.expanduser())) if a.analyze else record(a.seconds)
+    print(analyse_folder(a.analyze.expanduser())) if a.analyze else record(a.seconds, a.hop)
