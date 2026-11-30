@@ -80,11 +80,11 @@ class FakeRobot:
         self.fallen, self.current, self.walk_since = None, None, 0.0
         self.state_now = self.state_after_queue = da.LOCOMOTION
         self.commands = asyncio.Queue()
-        self.sent, self.published, self.jobs = [], [], []
-        self.imu_on, self.imu_frozen, self.on_imu = True, False, None
-        self.node = SimpleNamespace(create_subscription=lambda _t, _n, cb, _q: setattr(self, "on_imu", cb))
+        self.sent, self.published, self.jobs, self.switched = [], [], [], []
+        self.imu_on, self.imu_frozen, self.read_at, self.subs = True, False, self.t, {}
+        self.node = SimpleNamespace(create_subscription=lambda _t, topic, cb, _q: self.subs.update({topic: cb}))
         self.ref_pub = SimpleNamespace(publish=self.published.append)
-        self.tricks = {"jump": da_tricks["jump"]}
+        self.tricks = {"jump": da_tricks["jump"], da.BOW_TRICK: da_tricks[da.BOW_TRICK]}
 
     def now(self) -> float:
         return self.t
@@ -94,18 +94,23 @@ class FakeRobot:
         for _ in range(max(1, round(s / 0.01))):
             self.t += 0.01
             self.yaw += self.wz * self.turn_share * 0.01
+            if not self.imu_frozen:
+                self.read_at = self.t
             if self.imu_on:
                 if not self.imu_frozen:  # frozen: messages keep coming, with the last heading
                     self.seen_yaw = self.yaw
                 w, x, y, z = quat(self.seen_yaw)
-                self.on_imu(SimpleNamespace(orientation=SimpleNamespace(w=w, x=x, y=y, z=z),
-                                            angular_velocity=SimpleNamespace(x=0.0 if self.imu_frozen else self.t, y=0.0, z=0.0)))
+                self.subs["/imu_sensor_broadcaster/imu"](
+                    SimpleNamespace(orientation=SimpleNamespace(w=w, x=x, y=y, z=z),
+                                    angular_velocity=SimpleNamespace(x=0.0 if self.imu_frozen else self.t, y=0.0, z=0.0)))
+            self.subs["/gemini_walk/imu_latency_seconds"](SimpleNamespace(data=0.007 + self.t - self.read_at))
 
     def send_speed(self, vx, vy, wz) -> None:
         self.wz = wz
         self.sent.append((self.t, vx, vy, wz))
 
-    async def switch_to(self, _controller):
+    async def switch_to(self, controller):
+        self.switched.append(controller)
         return da.Result(True, "ok")
 
     async def queue(self, name, job, seconds, then=None):
@@ -187,7 +192,7 @@ async def agent_checks() -> None:
     r.ref_pub = SimpleNamespace(publish=publish_then_freeze)
     res = await r.jobs[0][1]()
     check("the IMU freezing mid-jump stops the turn", not res.ok and "IMU" in res.message and r.wz == 0, res)
-    check("within about IMU_FROZEN_S", max(t for t, _, _, wz in r.sent if wz) < 100.6 + da.IMU_FROZEN_S + 0.2)
+    check("within about IMU_OLD_S", max(t for t, _, _, wz in r.sent if wz) < 100.6 + da.IMU_OLD_S + 0.2)
 
     r, d = await rig()
     await d.handle("jump_turn 90")
@@ -223,7 +228,49 @@ async def agent_checks() -> None:
     check("a stop cancels it mid-turn and it commands nothing more", task.cancelled() and len(r.sent) == sent)
 
 
+async def finale_checks() -> None:
+    walk, bow = da.LOCOMOTION_CONTROLLER, da_tricks[da.BOW_TRICK].controller
+    r, d = await rig()
+    start, t0 = r.yaw, r.t
+    await d.handle("finale")
+    check("finale: one job queued", len(r.jobs) == 1 and r.jobs[0][0] == da.FINALE, said)
+    res = await r.jobs[0][1]()
+    check("finale: one jump, a quarter turn to the right", len(r.published) == 1 and 75 < start - r.yaw < 95, start - r.yaw)
+    check("finale: then the bow, then walking again", r.switched == [walk, bow, walk], r.switched)
+    check("finale: it waits for the whole bow and says so", res.ok and "bow" in res.message and r.t - t0 > da_tricks[da.BOW_TRICK].play_time, res)
+
+    r, d = await rig()
+    await d.handle("finale")
+    r.ref_pub = SimpleNamespace(publish=lambda _m: setattr(r, "imu_frozen", True))  # the IMU freezes in the jump
+    res = await r.jobs[0][1]()
+    check("finale: a jump-turn that went wrong means no bow", not res.ok and "no bow" in res.message and bow not in r.switched, (res, r.switched))
+
+    for what, words, change in (
+            ("no bow trick", "stand_downward_dog", lambda r, d: r.tricks.pop(da.BOW_TRICK)),
+            ("a fallen robot", "no finale", lambda r, d: setattr(r, "fallen", "gemini_walk")),
+            ("just stood up", "press s", lambda r, d: setattr(r, "walk_since", r.t - 1)),
+            ("a low battery", "battery", lambda r, d: setattr(d, "battery", (da.LOW_BATTERY_PCT - 1, 17.0)))):
+        r, d = await rig()
+        change(r, d)
+        await d.handle("finale")
+        check(f"finale, {what}: refused, and says why", not r.jobs and said and said[-1].startswith("no ") and words in said[-1], said)
+
+    r, d = await rig()
+    stops = []
+
+    async def stop(relax_playing_trick=False):
+        stops.append(relax_playing_trick)
+    r.immediate_stop = stop
+    r.current, d.doing = object(), da.FINALE
+    await d.handle("stop")
+    check("finale: a stop in its jump asks for nothing to relax but a playing trick", stops == [True] and said[-1] == "ok stopped", (stops, said))
+    r.state_now = da.MOTORS_IDLE
+    await d.handle("stop")
+    check("finale: a stop in its bow says the motors relaxed", said[-1] == "ok stopped: the motors relaxed", said)
+
+
 asyncio.run(agent_checks())
+asyncio.run(finale_checks())
 
 # ------------------------------------------------------------ drive_both.py: the page's command -> the agents' line
 import drive_both as db  # noqa: E402
@@ -241,5 +288,8 @@ ctl.on_message({"cmd": "jump"})
 check("a plain jump waits for JUMP_GAP_S after a jump-turn, too", len(lines) == 2, lines)
 ctl.on_message({"cmd": "jump_turn 500"})
 check("the page can't send its own angle", len(lines) == 2, lines)
+ctl.jumped_at -= db.JUMP_GAP_S
+ctl.on_message({"cmd": "finale"})
+check("F sends finale", lines[2:] == ["finale"], lines)
 
 print(f"\n{passed} checks passed")

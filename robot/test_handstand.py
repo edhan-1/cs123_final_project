@@ -65,8 +65,9 @@ class FakeRobot:
         self.state_now = self.state_after_queue = api.LOCOMOTION
         self.commands = asyncio.Queue()
         self.switched, self.jobs, self.stops = [], [], []
-        self.imu_on, self.imu_frozen, self.on_imu, self.in_trick = True, False, None, lambda: None
-        self.node = SimpleNamespace(create_subscription=lambda _t, _n, cb, _q: setattr(self, "on_imu", cb))
+        self.imu_on, self.imu_frozen, self.still, self.age_on, self.in_trick = True, False, False, True, lambda: None
+        self.read_at, self.subs = self.t, {}  # when the last real reading arrived; topic -> callback
+        self.node = SimpleNamespace(create_subscription=lambda _t, topic, cb, _q: self.subs.update({topic: cb}))
         self.tricks = {"handstand": trick()}
 
     def now(self) -> float:
@@ -76,10 +77,15 @@ class FakeRobot:
         await asyncio.sleep(0)
         for _ in range(max(1, round(s / 0.01))):
             self.t += 0.01
+            if not self.imu_frozen:
+                self.read_at = self.t
             if self.imu_on:
-                x = 0.0 if self.imu_frozen else self.t  # frozen: messages keep coming, all the same
+                x = 0.0 if self.imu_frozen or self.still else self.t  # frozen or still: messages keep coming, all the same
                 xyz = SimpleNamespace(x=x, y=0.0, z=0.0)
-                self.on_imu(SimpleNamespace(orientation=SimpleNamespace(w=1.0, x=0.0, y=0.0, z=0.0), angular_velocity=xyz))
+                self.subs["/imu_sensor_broadcaster/imu"](
+                    SimpleNamespace(orientation=SimpleNamespace(w=1.0, x=0.0, y=0.0, z=0.0), angular_velocity=xyz))
+            if self.age_on and self.state_now != api.MOTORS_IDLE:  # only a running leg controller says it
+                self.subs["/gemini_walk/imu_latency_seconds"](SimpleNamespace(data=0.007 + self.t - self.read_at))
         self.in_trick()
 
     def send_speed(self, *_):
@@ -151,7 +157,42 @@ async def main() -> None:
 
     await refuses("a frozen IMU whose messages keep coming", "frozen", frozen)
     await refuses("an IMU that froze 2 s ago", "froze", thawed)
-    await refuses("a silent IMU", "frozen", silent)
+    await refuses("a silent IMU", "not reporting", silent)
+
+    async def no_age(r, d):
+        r.age_on = False
+        await r.sleep(1.0)
+
+    async def zero_age(r, d):  # a controller that can't tell says exactly 0
+        r.age_on = False
+        await r.sleep(1.0)
+        d.on_imu_age(SimpleNamespace(data=0.0))
+
+    await refuses("no word of how old the readings are", "can't tell", no_age)
+    await refuses("an age of exactly 0", "can't tell", zero_age)
+
+    r, d = await rig()
+    r.still = True
+    await r.sleep(5.0)
+    await d.handle("handstand")
+    check("standing so still that the reading repeats for 5 s, but fresh: allowed", len(r.jobs) == 1, said)
+    res = await r.jobs[0][1]()
+    check("and it is not stopped for that in the middle of it", res.ok and r.switched == ["trick_handstand", "gemini_walk"], (res, r.switched))
+
+    r, d = await rig()
+    await d.handle("handstand")
+    start = r.t
+    r.still = True
+    r.in_trick = lambda: setattr(r, "age_on", not start < r.t < start + 1.2)
+    res = await r.jobs[0][1]()
+    check("the trick's controller not saying the age yet, for 1.2 s, does not stop it", res.ok, res)
+
+    r, d = await rig()
+    await d.handle("handstand")
+    start = r.t
+    r.in_trick = lambda: start + 1.0 < r.t < start + 1.2 and d.on_imu_age(SimpleNamespace(data=0.4))
+    res = await r.jobs[0][1]()
+    check("a moment's freeze in the middle of it relaxes the motors", not res.ok and "froze" in res.message and r.switched[-1] is None, res)
 
     r, d = await rig()  # lying with the motors off: standing up
     r.state_now, r.walk_since, r.imu_frozen = api.MOTORS_IDLE, None, True
@@ -184,12 +225,12 @@ async def main() -> None:
     check("healthy again for IMU_CLEAR_S: allowed", len(r.jobs) == 1, said)
 
     r, d = await rig()
-    r.imu_frozen = True
-    await r.sleep(0.4)  # longer than a healthy IMU repeated itself (0.33 s)
-    r.imu_frozen = False
+    r.still = True
+    await r.sleep(1.2)  # a healthy IMU did this, standing (29 Nov)
+    r.still = False
     await r.sleep(0.1)
     await d.handle("handstand")
-    check("a healthy IMU repeating itself for 0.4 s: allowed", len(r.jobs) == 1, said)
+    check("a healthy IMU that repeated itself for 1.2 s a moment ago: allowed", len(r.jobs) == 1, said)
 
     r, d = await rig()
     await d.handle("handstand")
@@ -197,7 +238,7 @@ async def main() -> None:
     r.in_trick = lambda: setattr(r, "imu_frozen", r.t > start + 1.5)
     res = await r.jobs[0][1]()
     check("the IMU freezing mid-handstand relaxes the motors", not res.ok and "frozen" in res.message and r.switched[-1] is None, (res, r.switched))
-    check("within about IMU_FROZEN_S", r.t < start + 1.5 + da.IMU_FROZEN_S + 0.2, r.t - start)
+    check("within about IMU_OLD_S", r.t < start + 1.5 + da.IMU_OLD_S + 0.2, r.t - start)
 
     r, d = await rig()
     await d.handle("handstand")

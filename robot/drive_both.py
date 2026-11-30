@@ -18,6 +18,7 @@ The page (drive_both.html):
     space           jump (standing still); in hop mode, one small hop
     A / D           jump and turn a quarter turn left / right (standing still; not in hop mode)
     K               handstand kick (standing still; not in hop mode; needs the handstand trick)
+    F               finale: the jump-turn right, then a bow (standing still; not in hop mode)
     H               hop mode on / off (the hop trick: a ready stance, small fast hops)
     J / B           jump rope mode on / off (needs hop mode) / the rope is at the bottom now
                     (rope_cam.js, rope.js: the webcam follows the turning wrist and times the hops)
@@ -80,7 +81,7 @@ MOVES = {
     "cw": (0.0, ORBIT_SIDE, -ORBIT_TURN, "circling clockwise, face to face"),
     "ccw": (0.0, -ORBIT_SIDE, ORBIT_TURN, "circling counter-clockwise, face to face"),
 }
-COMMANDS = {"stand", "jump", "handstand", "stop", "lie", "hop_on", "hop", "hop_off"}  # passed to both agents as they are
+COMMANDS = {"stand", "jump", "handstand", "finale", "stop", "lie", "hop_on", "hop", "hop_off"}  # passed to both agents as they are
 # the page's jump-turn commands -> the line for both agents (degrees, positive to the left)
 JUMP_TURNS = {"jump_left": "jump_turn 90", "jump_right": "jump_turn -90"}
 
@@ -178,7 +179,7 @@ class Controller:
             self.held_at = now
         cmd = msg.get("cmd")
         if cmd in COMMANDS or cmd in JUMP_TURNS:
-            if cmd in ("jump", "handstand") or cmd in JUMP_TURNS:
+            if cmd in ("jump", "handstand", "finale") or cmd in JUMP_TURNS:
                 if now - self.jumped_at < JUMP_GAP_S:
                     return
                 self.jumped_at = now
