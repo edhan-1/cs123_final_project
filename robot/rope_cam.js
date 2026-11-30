@@ -77,7 +77,7 @@ function bandPass(hz, rate, q) {
 const ARM_POINTS = [11, 12, 13, 14, 15, 16];  // both shoulders, elbows and wrists, logged every frame
 
 export class RopeCam {
-  /** drive: {ropeHop()} from the drive page; els: {video, canvas, prompt, status, camBtn}. */
+  /** drive: {ropeHop()} from the drive page; els: {video, canvas, prompt, status, camBtn, stopBtn}. */
   constructor(drive, els) {
     this.drive = drive;
     this.els = els;
@@ -103,7 +103,8 @@ export class RopeCam {
   }
 
   async turnOn() {
-    if (this.tracker) return;
+    if (this.tracker || this.loading) return;
+    this.loading = true;
     this.els.camBtn.disabled = true;
     this.els.prompt.textContent = "Loading the pose tracker and the camera…";
     try {
@@ -119,13 +120,31 @@ export class RopeCam {
       await this.els.video.play();
     } catch (e) {
       this.tracker = null;
+      this.loading = false;
       this.els.camBtn.disabled = false;
       this.els.prompt.textContent = `Couldn't start: ${e.message || e}. The page must be open as http://localhost:8020, and the camera allowed.`;
       return;
     }
+    this.loading = false;
+    this.els.camBtn.disabled = false;
+    this.els.camBtn.hidden = true;
+    this.els.stopBtn.hidden = false;
     this.draw = new DrawingUtils(this.els.canvas.getContext("2d"));
     this.els.prompt.textContent = "Stand side-on to the camera, turning arm towards it. Press J: in 2 seconds, at the beep, start turning from the bottom.";
     this.ensureLoop();
+  }
+
+  /** The camera off. Jump rope mode can't use it until it is on again (the phone still can). */
+  turnOff() {
+    if (!this.tracker) return;
+    const stream = this.els.video.srcObject;
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    this.els.video.srcObject = null;
+    this.tracker = null;  // loop() waits until there is one again
+    this.els.camBtn.hidden = false;
+    this.els.stopBtn.hidden = true;
+    this.els.canvas.getContext("2d").clearRect(0, 0, this.els.canvas.width, this.els.canvas.height);
+    this.els.prompt.textContent = "Camera off.";
   }
 
   ensureLoop() {
@@ -470,7 +489,7 @@ export class RopeCam {
     const b = this.timing === "beat" && this.active ? this.beatStatus : null;
     const tp = this.timing === "top" ? this.top : null;
     const main = b ? b.why : tp ? tp.why : st.why;
-    const parts = framing ? [framing, main] : [main];
+    const parts = [main];  // the framing problem, if any, is in the prompt above
     if (tp && tp.turn) parts.push(`a turn every ${tp.turn.toFixed(2)} s`);
     // a lead of nearly a whole turn lands the hop at the bottom before: it looks like no lead at all
     if (tp && tp.turns.length && this.lead > 0.8 * Math.min(...tp.turns))

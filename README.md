@@ -21,6 +21,7 @@ robot/
   hands.js                   the webcam, the hand tracker and the start pose
   gestures.js                which gesture the hands make
   test_gestures.mjs          node robot/test_gestures.mjs   checks of the gestures; nothing moves
+  test_drive_both.py         python3 robot/test_drive_both.py   checks of what each robot is told (keys, hands, one hand each); nothing moves
   rope_cam.js                jump rope mode: the webcam, the pose tracker and the turning wrist
   rope.js                    the rope's speed and timing from the wrist's height; when to hop
   rope_replay.mjs            node robot/rope_replay.mjs   replay a recording through rope.js, hop by hop
@@ -167,6 +168,29 @@ in the browser, so no video leaves the laptop.
 | dropped, or out of view | stand still |
 | a fist (either hand), held 0.3 s | jump, once per fist: open your hand and make a fist again to jump again |
 
+### One hand each
+
+Press **G** (or **One hand each**) to give each hand its own pupper. Your **right hand** steers the
+pupper on the **right** card, and your **left hand** the one on the left; **Swap hands** trades them.
+Each hand is a joystick, measured from where it was in the start pose, in hand sizes:
+
+| That hand | Its pupper |
+| --- | --- |
+| up, a hand size or more | walk forward |
+| down a hand size (not dropped) | walk back |
+| sideways, a hand size or more, to your left / right | turn left / right on the spot |
+| near where it started | stand still |
+| dropped (2.5 hand sizes down), or out of view | stand still |
+| a fist, held 0.3 s | only that pupper jumps, once per fist |
+
+If a hand moves both ways, the way it moved further wins. There is no circling with one hand: circling
+only keeps them face to face when both get the same command. The hands are drawn in two colours (right
+blue, left orange) so you can see which the page thinks is which, and the label says what each pupper is
+told. The rules below hold for each hand on its own: 3 s of walking, then that hand must come back to its
+start; one jump per robot every 2 s; keys win over both hands. After STOP, a jump or the E-STOP, a
+hand must come back to its start before its pupper walks again. With one robot (`--solo`), only
+the hand set to the first card steers it.
+
 **R** sets a new start pose. The grey line under the video shows the numbers
 behind each gesture: the turn, the spread, how many fingers look curled on each
 hand, and how your hands were told apart. If a gesture isn't read the way you
@@ -197,6 +221,9 @@ These rules keep the hands from running away with the robots:
   a plain `http://` address such as the Pi's.
 
 ## Jump rope mode
+
+**One Pupper jumps rope; the other stands still.** "Pupper:" in the panel picks which one
+(the first by default). It jumps (not hops), 1.0 s early, by default. `drive_both.py` sends the rope's hops, jumps and hop mode only to it.
 
 The jump rope panel at the bottom of the page. It has two timings (**B** switches):
 
@@ -531,14 +558,17 @@ start takes a few seconds). Ctrl-C: Pupper levels and lies down. `pup stop` turn
 Puppers, on pupper2: `pup demo two` (it reaches pupper1 by ssh). On a new Pupper, run `./pup setup` once: it says what
 git doesn't carry (trained tricks, cloudflared). `pup phones` is the page without a robot.
 
-The page has tabs: **Move Pupper**, **Drive and moves**, **Jump rope** and **Hands** (hand control of one or two
-Puppers), and always, at the bottom, Stand up, STOP, Lie down and **E-STOP** (or Backspace; every robot on the
-page). Move Pupper: **Start** stands Pupper up and hands it over, **Stop** levels it. The crowd can:
+The page has tabs in demo order: **Hands**, **Jump rope**, **Crowd control** (Move Pupper), and a small **More** (driving by keys, the
+tricks, hop and bamboo mode: for testing). At the bottom, always: Stand up (S), Stop (X), Lie down (L) and **E-STOP**
+(or Backspace; every robot on the page). Each tab has its own keys, and leaving a tab ends what it was doing: the
+hands camera turns off, jump rope stops, a loop ends. So nothing on a tab you can't see drives a Pupper. Both cameras
+also have a Stop camera button. Crowd control keeps its QR code up by itself (it needs cloudflared: `./pup setup` checks). **Start** stands Pupper up and hands it
+over, **Stop** levels it. The crowd can:
 
 - **tilt**: degree for degree, up to 31 degrees forward and back and 24 sideways (`--lean big`: 20 and 16).
 - **walk**: the average steers it: forward 0.22 m/s, back 0.15, turning 40 degrees/s at most, for 4 s at a
   time, then the phones must come back to level. It can't see where it goes: clear the floor.
-- **both**: it tilts, and 80% of a full lean held for 2 s makes it walk that way for a moment, then tilt again. The
+- **both** (left out of the demo for now: `STYLES` in `robot/move_pupper.py`): it tilts, and 80% of a full lean held for 2 s makes it walk that way for a moment, then tilt again. The
   change takes about 3 s each way (with a stand-in robot), because the walking policy can't tilt.
 
 With two robots the crowd has the first one. The E-STOP (`robot/estop_agent.py`) sends what the gamepad's right
@@ -610,7 +640,8 @@ gemini_pupper has the camera's calibration.
 ```bash
 python3 robot/test_handstand.py  # 39 checks of the handstand command and standing up (needs no ROS)
 python3 robot/test_jump_turn.py  # 56 checks of the jump-turn and the finale, on a stand-in robot (source ROS first for all of them)
-node robot/test_gestures.mjs     # 18 checks of the hand gestures, with made-up hands (node is in ~/.local/node/bin)
+node robot/test_gestures.mjs     # 24 checks of the hand gestures, with made-up hands (node is in ~/.local/node/bin)
+python3 robot/test_drive_both.py # 25 checks of what each robot is told: keys, both hands, one hand each (no ROS)
 node robot/test_rope.mjs         # 15 checks of the jump rope timing, with made-up wrist motions
 node robot/test_beat.mjs         # 13 checks of beat timing: count-in, a hop for every beat, its safety, the slow jump, the watch
 node robot/rope_replay.mjs       # replay the newest jump rope recording through rope.js, against its real lowest points

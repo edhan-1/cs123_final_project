@@ -48,7 +48,6 @@ const TIPS = [8, 12, 16, 20], MIDDLE_JOINTS = [6, 10, 14, 18];  // index, middle
 
 // gesture -> the drive page's key (up = forward; cw/ccw = circle, see MOVES in drive_both.py)
 const WALK = { together: "up", apart: "down", clockwise: "cw", counterclockwise: "ccw" };
-const MOVING = new Set([...Object.keys(WALK), "fist"]);  // the gestures that must last HOLD_MS
 
 export function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
@@ -97,8 +96,12 @@ export function startPose(hands, labels = []) {
   const start = measure(hands);  // side by side: told apart by their places
   if (start.spread < 2) return { ok: false, why: "Move your hands further apart, about shoulder width." };
   const [la, lb] = labels;
-  const leftIsA = leftRight(hands).hands[0] === hands[0];
-  start.leftLabel = la && lb && la !== lb ? (leftIsA ? la : lb) : null;
+  const [left, right] = leftRight(hands).hands;
+  start.leftLabel = la && lb && la !== lb ? (left === hands[0] ? la : lb) : null;
+  // for "One hand each": where each hand was, and its size
+  start.palms = { left: palm(left), right: palm(right) };
+  start.sizes = { left: handSize(left), right: handSize(right) };
+  start.middleX = (start.palms.left.x + start.palms.right.x) / 2;
   return { ok: true, start };
 }
 
@@ -118,29 +121,111 @@ export function gestureNow(hands, start, was = "neutral", labels = []) {
   return "neutral";
 }
 
-/** Follows the hands picture by picture, and says what the robots should do. */
-export class Gestures {
-  constructor(start) {
-    this.start = start;      // from startPose
+/** The gesture that counts, picture by picture: stopping gestures at once, moving ones (the keys
+ *  of `walk`, and the fist) only after HOLD_MS, standing still meanwhile. */
+class Steady {
+  constructor(walk) {
+    this.walk = walk;        // gesture -> the drive page's key
+    this.moving = new Set([...Object.keys(walk), "fist"]);
     this.shown = "neutral";  // the gesture that counts now
     this.next = null;        // a moving gesture waiting out HOLD_MS ...
     this.nextSince = 0;      // ... since this time
   }
 
-  /** hands: MediaPipe's landmarks for this picture; now: ms; labels: its names for the hands.
-   *  Returns {gesture, hold, jump}: hold is the drive page's key ("up", "down", "cw", "ccw"
-   *  or "none"), jump is true once, on the picture where a fist first counts. */
-  update(hands, now, labels = []) {
-    const seen = gestureNow(hands, this.start, this.shown, labels);
+  /** seen: the gesture in this picture; now: ms. Returns {gesture, hold, jump}: hold is the
+   *  drive page's key (or "none"), jump is true once, on the picture where a fist first counts. */
+  see(seen, now) {
     const before = this.shown;
-    if (!MOVING.has(seen)) {           // stopping gestures count at once
+    if (!this.moving.has(seen)) {      // stopping gestures count at once
       this.shown = seen;
       this.next = null;
     } else if (seen !== this.shown) {  // moving gestures must last HOLD_MS, standing still meanwhile
-      if (MOVING.has(this.shown)) this.shown = "neutral";
+      if (this.moving.has(this.shown)) this.shown = "neutral";
       if (this.next !== seen) { this.next = seen; this.nextSince = now; }
       if (now - this.nextSince >= HOLD_MS) { this.shown = seen; this.next = null; }
     }
-    return { gesture: this.shown, hold: WALK[this.shown] || "none", jump: this.shown === "fist" && before !== "fist" };
+    return { gesture: this.shown, hold: this.walk[this.shown] || "none", jump: this.shown === "fist" && before !== "fist" };
+  }
+}
+
+/** Follows the hands picture by picture, and says what both robots should do. */
+export class Gestures {
+  constructor(start) {
+    this.start = start;  // from startPose
+    this.steady = new Steady(WALK);
+  }
+
+  /** hands: MediaPipe's landmarks for this picture; now: ms; labels: its names for the hands.
+   *  Returns {gesture, hold, jump}: hold is "up", "down", "cw", "ccw" or "none". */
+  update(hands, now, labels = []) {
+    return this.steady.see(gestureNow(hands, this.start, this.steady.shown, labels), now);
+  }
+}
+
+// ---------------------------------------------------------------- one hand each
+// The "One hand each" mode: each hand steers its own Pupper, like a joystick. It is
+// measured from where that hand was in the start pose, in that hand's sizes:
+//   forward   palm STICK hand sizes higher than at the start     walk forward
+//   back      palm STICK lower (but not dropped)                 walk back
+//   left      palm STICK towards the person's left               turn left on the spot
+//   right     the same, to the right                             turn right on the spot
+//   neutral   near the start                                     stand still
+//   down      palm DROP_HANDS hand sizes below the start         stand still (an arm resting)
+//   fist                                                         jump, once per fist
+//   lost      that hand not in view                              stand still
+// If the hand moved both ways, the way it moved further (in thresholds) wins. No circling:
+// circling only works when both robots get the same command, face to face.
+
+export const STICK = 1.0, LEAVE_STICK = 0.7;  // enter / leave a move (hand sizes from the start)
+export const DROP_HANDS = 2.5;                // this far below the start (hand sizes): the hand is down
+
+const STICK_KEYS = { forward: "up", back: "down", left: "left", right: "right" };  // gesture -> the drive page's key
+
+/** Which of the person's hands each hand in view is: ["left"], ["right", "left"], ... With two,
+ *  as leftRight decides. With one, by its name if the start pose learned the names, otherwise by
+ *  which side of the start pose's middle it is on (the person's left hand has the larger x). */
+export function whichHands(hands, labels, start) {
+  if (hands.length >= 2) {
+    const [left] = leftRight(hands.slice(0, 2), labels, start.leftLabel).hands;
+    return hands.slice(0, 2).map((h) => (h === left ? "left" : "right"));
+  }
+  return hands.map((h, i) => (start.leftLabel && labels[i]
+    ? (labels[i] === start.leftLabel ? "left" : "right")
+    : (palm(h).x > start.middleX ? "left" : "right")));
+}
+
+/** One hand's gesture in one picture, before the HOLD_MS wait. home: that hand's palm in the
+ *  start pose; size: its size then; was: the gesture shown now (for the gap). */
+export function stickNow(hand, home, size, was = "neutral") {
+  if (!hand) return "lost";
+  const p = palm(hand);
+  const up = (home.y - p.y) / size;    // hand sizes higher than at the start (y grows downwards)
+  const left = (p.x - home.x) / size;  // hand sizes to the person's left (the picture isn't mirrored)
+  if (-up > DROP_HANDS) return "down";  // before the fist: dropping a hand never jumps
+  if (isFist(hand)) return "fist";
+  const need = (g) => (was === g ? LEAVE_STICK : STICK);
+  const ways = [["forward", up], ["back", -up], ["left", left], ["right", -left]]
+    .map(([g, d]) => [g, d / need(g)])  // how far past its threshold each way is (over 1: past it)
+    .sort((a, b) => b[1] - a[1]);
+  return ways[0][1] > 1 ? ways[0][0] : "neutral";
+}
+
+/** Follows each hand on its own. update() returns {left, right}, each {gesture, hold, jump}
+ *  (hold: "up", "down", "left", "right" or "none"). */
+export class EachHand {
+  constructor(start) {
+    this.start = start;  // from startPose: it has each hand's palm and size
+    this.hands = { left: new Steady(STICK_KEYS), right: new Steady(STICK_KEYS) };
+  }
+
+  update(hands, now, labels = []) {
+    const which = whichHands(hands, labels, this.start);
+    const out = {};
+    for (const side of ["left", "right"]) {
+      const hand = hands[which.indexOf(side)];  // undefined if that hand is not in view
+      const steady = this.hands[side];
+      out[side] = steady.see(stickNow(hand, this.start.palms[side], this.start.sizes[side], steady.shown), now);
+    }
+    return out;
   }
 }

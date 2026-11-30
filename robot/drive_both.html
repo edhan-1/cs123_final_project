@@ -1,117 +1,132 @@
 <!doctype html>
-<!-- The page of robot/drive_both.py: drive both Puppers at once. Served at http://localhost:8020. -->
+<!-- The page of robot/drive_both.py: one or two Puppers. Served at http://localhost:8020. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Drive Both Puppers</title>
+<title>Pupper</title>
 <style>
   :root {
-    --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
-    --key: #ececE8; --key-on: #2f6fde; --key-on-text: #fff;
-    --ok: #2e8b57; --mid: #c98a06; --low: #d0342c; --stop: #d0342c; --stop-text: #fff;
+    --bg: #f5f5f3; --card: #fff; --text: #1c1c1a; --muted: #6e6e68; --line: #e3e3de;
+    --key: #ededea; --accent: #2f6fde; --accent-text: #fff;
+    --ok: #2e8b57; --mid: #c98a06; --low: #d0342c;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #161615; --card: #20201f; --text: #ececea; --muted: #9a9a94; --line: #33332f;
-      --key: #2c2c2a; --key-on: #4d8bf0; --key-on-text: #fff;
-      --ok: #4cbb7f; --mid: #e3a92a; --low: #f0605a; --stop: #e0463f; --stop-text: #fff;
+      --bg: #151514; --card: #1f1f1e; --text: #ececea; --muted: #9a9a94; --line: #32322f;
+      --key: #2b2b29; --accent: #4d8bf0; --ok: #4cbb7f; --mid: #e3a92a; --low: #f0605a;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
-  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 32px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  body { margin: 0; background: var(--bg); color: var(--text); user-select: none;
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 18px 16px 110px; }
+  body[data-tab="move"] main { max-width: 1100px; }
   h1 { font-size: 20px; margin: 0; }
-  .pill { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  h2 { font-size: 17px; margin: 0; }
+  p { margin: 0; }
+  [hidden] { display: none !important; }
+
+  /* buttons */
+  button { font: inherit; color: var(--text); background: var(--key); border: 1px solid var(--line);
+           border-radius: 10px; padding: 10px 16px; cursor: pointer; touch-action: none; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.on, button[aria-pressed="true"], button:active:not(:disabled) { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.go { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 600; }
+  button.danger { background: var(--low); color: #fff; border-color: var(--low); font-weight: 600; }
+  kbd { font: 12px system-ui, sans-serif; opacity: .65; margin-left: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+
+  /* header and the robots */
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .pill { font-size: 13px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .pill.on { color: var(--ok); border-color: var(--ok); }
   .pill.off { color: var(--low); border-color: var(--low); }
-
-  .robots { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-  .robot { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .robot h2 { font-size: 16px; margin: 0 0 4px; display: flex; justify-content: space-between; gap: 8px; }
-  .state { margin-bottom: 10px; }
-  .state.bad { color: var(--low); font-weight: 600; }
-  .battery { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
-  .meter { flex: 1; height: 10px; border-radius: 5px; background: var(--key); overflow: hidden; }
+  .robots { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .robot { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .robot .top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .robot .state { margin: 2px 0 8px; }
+  .robot .state.bad { color: var(--low); font-weight: 600; }
+  .battery { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .meter { flex: 1; height: 6px; border-radius: 3px; background: var(--key); overflow: hidden; }
   .meter span { display: block; height: 100%; width: 0; background: var(--ok); transition: width .4s; }
   .battery.mid .meter span { background: var(--mid); }
   .battery.low .meter span { background: var(--low); }
   .battery.low .reading { color: var(--low); font-weight: 600; }
-  .last { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; }
+  .last { margin-top: 6px; font-size: 13px; color: var(--muted); min-height: 1.45em; overflow-wrap: anywhere; }
 
-  .doing { margin: 18px 0 14px; color: var(--muted); }
-  .doing b { color: var(--text); }
-  .controls { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center; }
-  .pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); gap: 6px; }
-  .pad [data-hold="ccw"] { grid-column: 1; grid-row: 1; }
-  .pad [data-hold="up"] { grid-column: 2; grid-row: 1; }
-  .pad [data-hold="cw"] { grid-column: 3; grid-row: 1; }
-  .pad [data-hold="left"] { grid-column: 1; grid-row: 2; }
-  .pad [data-hold="down"] { grid-column: 2; grid-row: 2; }
-  .pad [data-hold="right"] { grid-column: 3; grid-row: 2; }
-  button { font: inherit; color: var(--text); background: var(--key); border: 1px solid var(--line);
-           border-radius: 10px; cursor: pointer; touch-action: none; }
-  button.on, button:active { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
-  .pad button { font-size: 22px; }
-  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .actions button { padding: 12px 6px; }
-  .actions kbd { display: block; font-size: 12px; opacity: .7; margin-top: 2px; font-family: inherit; }
-  #hopBtn, #loopBtn { grid-column: 1 / -1; }
-  #loopBtn[aria-pressed="true"] { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
-  .rope .cam .label[data-hop="1"] { background: rgba(240,160,48,.95); }
-  #ropeBtn[aria-pressed="true"] { background: #f0a030; color: #fff; border-color: #f0a030; }
-  #recBtn[aria-pressed="true"] { background: var(--low); color: #fff; border-color: var(--low); }
-  #ropeStatus { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 0 0 10px;
-                min-height: 1.5em; overflow-wrap: anywhere; }
-  .lead { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
-  .lead input { flex: 1; max-width: 260px; }
-  #hopBtn[aria-pressed="true"] { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
-  body.hopping .pad, body.hopping .hands:not(.rope) { opacity: .4; }
-  #stop { grid-column: 1 / -1; background: var(--stop); color: var(--stop-text); border-color: var(--stop);
-          font-weight: 700; font-size: 18px; padding: 14px; }
-  .hands { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .hands h2 { font-size: 16px; margin: 0 0 10px; }
+  /* tabs: the three for the demo, then More */
+  .tabs { display: flex; gap: 4px; margin: 18px 0 14px; border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+                 padding: 10px 16px; font-size: 16px; font-weight: 600; color: var(--muted); }
+  .tabs button.on, .tabs button:active { background: none; color: var(--text); border-bottom-color: var(--accent); }
+  .tabs .more { margin-left: auto; font-size: 14px; font-weight: 500; }
+  body:not([data-tab="hands"]) .t-hands, body:not([data-tab="rope"]) .t-rope,
+  body:not([data-tab="move"]) .t-move, body:not([data-tab="drive"]) .t-drive { display: none; }
+
+  /* a tab's panel */
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .panel > * + * { margin-top: 12px; }
+  .prompt { font-weight: 600; min-height: 1.45em; }
+  .numbers { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
   details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
-  details > summary h2 { display: inline; color: var(--text, inherit); }
-  details.more { margin-top: 12px; }
-  details.more[open] > summary, details.fold[open] > summary { margin-bottom: 10px; }
-  .cam { position: relative; width: 100%; max-width: 640px; aspect-ratio: 4 / 3; background: #000; border-radius: 10px;
-         overflow: hidden; margin-bottom: 10px; }
+  details[open] > summary { margin-bottom: 10px; }
+  details > * + * { margin-top: 10px; }
+  .cam { position: relative; width: 100%; max-width: 640px; aspect-ratio: 4 / 3; background: #000; border-radius: 10px; overflow: hidden; }
   .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
   .cam .label { position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 8px 12px; border-radius: 8px;
                 background: rgba(0,0,0,.6); color: #fff; font-weight: 600; text-align: center; }
   .cam .label:empty { display: none; }
   .cam .label[data-gesture="together"], .cam .label[data-gesture="apart"],
   .cam .label[data-gesture="clockwise"], .cam .label[data-gesture="counterclockwise"] { background: rgba(47,111,222,.85); }
-  .cam .label[data-gesture="fist"] { background: rgba(201,138,6,.9); }
-  #handsPrompt { font-weight: 600; margin: 0 0 10px; }
-  #handsDebug { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 0 0 10px;
-                min-height: 1.5em; overflow-wrap: anywhere; }
-  .hand-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-  .hand-buttons button { padding: 10px 14px; }
-  button:disabled { opacity: .45; cursor: default; }
-  .hands ul { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
-  .note { margin-top: 18px; font-size: 13px; color: var(--muted); }
-  .move { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 18px; margin: 18px 0; }
-  .move h2 { margin: 0 0 12px; font-size: 24px; display: flex; justify-content: space-between; } #mvCount { color: var(--muted); font-weight: 500; }
-  .mvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: center; }
-  .mvqr { position: relative; aspect-ratio: 1; background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); } .mvqr img { width: 100%; display: block; image-rendering: pixelated; }
-  .mvqr img:not([src]) { visibility: hidden; } #mvOpening { position: absolute; inset: 0; display: grid; place-items: center; color: #555; text-align: center; padding: 12px; } .mvqr img[src] + #mvOpening { display: none; }
-  .dish { width: 100%; display: block; } .dish .rim { fill: var(--bg); stroke: var(--line); stroke-width: 2; } .dish .ring { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
-  .dish text { font: 600 12px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; } .dish .avg { fill: var(--key-on); transition: transform .1s linear; }
-  .mvbuttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .mvbuttons button { padding: 12px 20px; font-size: 16px; } #mvGo:not(:disabled) { background: var(--ok); color: #fff; border-color: var(--ok); }
-  .mvlean { margin-left: auto; color: var(--muted); } .mvlean button { padding: 6px 10px; font-size: 14px; margin-left: 4px; } .mvlean button.on { color: var(--key-on-text); }
-  #estop { width: 100%; margin-top: 10px; padding: 16px; font-size: 18px; font-weight: 700; background: var(--stop); color: var(--stop-text); border-color: var(--stop); } #estop:disabled { opacity: .45; }
-  main { padding-bottom: 110px; } body[data-tab="move"] main { max-width: 1100px; } .mvgrid { max-width: 92vh; margin: 14px auto 0; } .move h2 { font-size: 36px; } #mvText { font-size: 24px; margin: 0 0 8px; }
-  .tabs { display: flex; gap: 6px; margin: 16px 0; flex-wrap: wrap; } .tabs button { padding: 12px 18px; font-size: 16px; font-weight: 600; } .tabs button.on { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
-  body:not([data-tab="move"]) .t-move, body:not([data-tab="drive"]) .t-drive { display: none; }
-  body:not([data-tab="rope"]) .t-rope, body:not([data-tab="hands"]) .t-hands { position: absolute; left: -9999px; width: 640px; }  /* not display: none: their cameras keep running */
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 16px; background: var(--card); border-top: 1px solid var(--line); z-index: 20; } .bar button { flex: 1; padding: 14px 6px; font-size: 16px; font-weight: 600; }
-  .bar #estop { flex: 2; width: auto; margin: 0; padding: 14px 6px; }
-  #mvText { font-size: 18px; font-weight: 600; min-height: 1.4em; margin: 12px 0 8px; } .mvnote { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
-  @media (max-width: 520px) { .controls { grid-template-columns: 1fr; justify-items: center; } .actions { width: 100%; } }
+  .cam .label[data-gesture="fist"], .cam .label[data-hop="1"] { background: rgba(201,138,6,.9); }
+  .slider { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .slider input { flex: 1; max-width: 260px; }
+  #ropeStatus { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); min-height: 1.5em; overflow-wrap: anywhere; }
+  #ropeBtn { padding: 14px 22px; font-size: 16px; }
+  #recBtn[aria-pressed="true"] { background: var(--low); border-color: var(--low); }
+
+  /* Move Pupper */
+  .mvhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .mvhead h2 { font-size: 28px; }
+  #mvCount { color: var(--muted); font-size: 18px; }
+  #mvText { font-size: 20px; font-weight: 600; min-height: 1.45em; }
+  .mvbuttons button { padding: 12px 22px; font-size: 16px; }
+  .mvstyle { margin-left: auto; }
+  .mvstyle button { padding: 8px 12px; font-size: 14px; }
+  .mvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: center; max-width: 92vh; margin: 16px auto 0; }
+  .mvqr { position: relative; aspect-ratio: 1; background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .mvqr img { width: 100%; display: block; image-rendering: pixelated; }
+  .mvqr img:not([src]) { visibility: hidden; }
+  #mvOpening { position: absolute; inset: 0; display: grid; place-items: center; color: #555; text-align: center; padding: 12px; }
+  .mvqr img[src] + #mvOpening { display: none; }
+  .dish { width: 100%; display: block; }
+  .dish .rim { fill: var(--bg); stroke: var(--line); stroke-width: 2; }
+  .dish .ring { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .dish text { font: 600 12px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; }
+  .dish .avg { fill: var(--accent); transition: transform .1s linear; }
+
+  /* More: driving by keys */
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+  .pad { display: grid; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(2, 60px); gap: 6px; }
+  .pad button { font-size: 22px; padding: 0; }
+  .pad [data-hold="ccw"] { grid-column: 1; grid-row: 1; } .pad [data-hold="up"] { grid-column: 2; grid-row: 1; }
+  .pad [data-hold="cw"] { grid-column: 3; grid-row: 1; } .pad [data-hold="left"] { grid-column: 1; grid-row: 2; }
+  .pad [data-hold="down"] { grid-column: 2; grid-row: 2; } .pad [data-hold="right"] { grid-column: 3; grid-row: 2; }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .actions button { padding: 10px 6px; }
+  .actions .wide { grid-column: 1 / -1; }
+  body.hopping .pad { opacity: .4; }
+
+  /* always at the bottom */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 16px; background: var(--card);
+         border-top: 1px solid var(--line); z-index: 20; }
+  .bar button { flex: 1; padding: 14px 6px; font-size: 16px; font-weight: 600; }
+  .bar #estop { flex: 2; }
+  @media (max-width: 560px) { .controls, .mvgrid { grid-template-columns: 1fr; } .mvstyle { margin-left: 0; } }
 </style>
 </head>
 <body>
@@ -123,145 +138,108 @@
 
   <section class="robots" id="robots"></section>
 
-  <nav class="tabs"><button data-tab="move">Move Pupper</button><button data-tab="drive">Drive and moves</button><button data-tab="rope">Jump rope</button><button data-tab="hands">Hands</button></nav>
+  <nav class="tabs">
+    <button data-tab="hands">Hands</button>
+    <button data-tab="rope">Jump rope</button>
+    <button data-tab="move">Crowd control</button>
+    <button data-tab="drive" class="more">More</button>
+  </nav>
 
-  <p class="doing t-drive">Sending: <b id="doing">nothing yet</b></p>
-
-  <section class="controls t-drive">
-    <div class="pad">
-      <button data-hold="ccw" title="circle counter-clockwise, face to face (Q)">↺</button>
-      <button data-hold="up" title="forward (Up arrow)">↑</button>
-      <button data-hold="cw" title="circle clockwise, face to face (E)">↻</button>
-      <button data-hold="left" title="turn left (Left arrow)">←</button>
-      <button data-hold="down" title="back (Down arrow)">↓</button>
-      <button data-hold="right" title="turn right (Right arrow)">→</button>
+  <!-- Hands: steer the puppers with your hands in front of the webcam (hands.js, gestures.js) -->
+  <section class="panel t-hands">
+    <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="handsLabel"></div></div>
+    <p class="prompt" id="handsPrompt">Stand the puppers up, then start the camera.</p>
+    <div class="row">
+      <button id="camBtn" class="primary">Start camera</button>
+      <button id="camStopBtn" class="danger" hidden>Stop camera</button>
+      <button id="confirmBtn" disabled>Confirm start<kbd>Enter</kbd></button>
+      <button id="resetBtn" disabled>New start pose<kbd>R</kbd></button>
+      <button id="eachBtn" aria-pressed="false">One hand each<kbd>G</kbd></button>
+      <button id="swapBtn" disabled>Swap hands</button>
     </div>
-    <div class="actions">
-      <button data-cmd="stand">Stand up<kbd>S</kbd></button>
-      <button data-cmd="jump" id="jumpBtn">Jump<kbd>Space</kbd></button>
-      <button data-cmd="jump_left" data-jumpturn>Jump-turn left<kbd>A</kbd></button>
-      <button data-cmd="jump_right" data-jumpturn>Jump-turn right<kbd>D</kbd></button>
-      <button data-cmd="handstand" data-jumpturn>Handstand<kbd>K</kbd></button>
-      <button data-cmd="finale" data-jumpturn>Finale<kbd>F</kbd></button>
-      <button data-cmd="lie">Lie down<kbd>L</kbd></button>
-      <button id="hopBtn" aria-pressed="false">Hop mode: off<kbd>H</kbd></button>
-      <button id="loopBtn" aria-pressed="false">Loop jumps: off<kbd>O</kbd></button>
-      <button id="bambooBtn" disabled style="grid-column:1/-1">Bamboo mode: off<kbd>M</kbd></button>
-      <button id="bambooBack" disabled>Hop backward</button>
-      <button id="bambooForward" disabled>Hop forward</button>
-      <button data-cmd="stop" id="stop">STOP <span style="font-weight:400;font-size:13px">(X or Esc)</span></button>
-    </div>
-    <p id="loopWhy" style="color: var(--muted); font-size: 13px; margin: 8px 0 0; min-height: 1em;"></p>
+    <p class="muted small">Both hands: together walks them towards each other, apart backs them away, turning like a wheel
+      circles, a fist jumps. One hand each: each hand is a joystick for its own pupper. Hands down: they stop.</p>
+    <details><summary>Numbers</summary><p class="numbers" id="handsDebug"></p></details>
   </section>
 
-  <section class="move t-move" id="move">
-    <h2>Move Pupper <span id="mvCount"></span></h2>
+  <!-- Jump rope: one pupper hops as the rope comes round (rope_cam.js, rope.js, tape.js) -->
+  <section class="panel t-rope rope">
+    <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="ropeLabel"></div></div>
+    <p class="prompt" id="ropePrompt">Phone on the rope handle, RopeWatch app connected. Stand the pupper up, then start.</p>
+    <p id="ropeStatus"></p>
+    <div class="row">
+      <button id="ropeBtn" class="primary" aria-pressed="false">Start jump rope<kbd>J</kbd></button>
+      <button id="ropeRobotBtn">Pupper: the first one</button>
+      <button id="ropeWithBtn">Jump with: jump</button>
+    </div>
+    <label class="slider">Hop this early <input id="leadInput" type="range" min="0.00" max="1.20" step="0.01" value="1.00">
+      <span id="leadLabel">1.00 s</span></label>
+    <details><summary>Settings</summary>
+      <div class="row">
+        <button id="srcBtn">Track: phone<kbd>T</kbd></button>
+        <button id="ropeCamBtn">Start camera</button>
+        <button id="ropeCamStopBtn" class="danger" hidden>Stop camera</button>
+        <button id="timingBtn">Timing: top<kbd>B</kbd></button>
+        <button id="recBtn" aria-pressed="false">Record</button>
+      </div>
+      <label class="slider">Beat <input id="tempoInput" type="range" min="0.20" max="1.50" step="0.05" value="0.40">
+        <span id="tempoLabel">0.40 turns a second</span></label>
+      <p class="muted small">Rope hits its feet: slide "Hop this early" up. Lands too soon: slide it down. Record saves the run in ~/rope_logs on the Pi.</p>
+    </details>
+  </section>
+
+  <!-- Crowd control: the crowd tilts or walks the first pupper with their phones (move_pupper.py, crowd/) -->
+  <section class="panel t-move" id="move">
+    <div class="mvhead"><h2>Crowd control</h2><span id="mvCount"></span></div>
     <p id="mvText"></p>
-    <div class="mvbuttons">
-      <button id="mvGo" disabled>Start</button>
+    <div class="row mvbuttons">
+      <button id="mvGo" class="go" disabled>Start</button>
       <button id="mvLevel" disabled>Stop</button>
       <button id="mvLie">Lie down</button>
-      <button id="mvOpen">Show the QR code</button>
-      <span class="mvlean">The crowd can: <button data-style="tilt">tilt</button><button data-style="walk">walk</button><button data-style="both">both</button></span>
+      <span class="row mvstyle"><span class="muted">Phones</span><button data-style="tilt">tilt</button><button data-style="walk">walk</button><!-- <button data-style="both">both</button> --></span>
     </div>
     <div class="mvgrid">
       <div class="mvqr"><img id="mvQr" alt="QR code to join"><div id="mvOpening"></div></div>
       <svg class="dish" viewBox="-110 -110 220 220" aria-label="the average tilt"><circle r="100" class="rim"/><circle r="50" class="ring"/><path d="M-100 0H100M0-100V100" class="ring"/><text y="-78">forward</text><text y="90">back</text><text x="-72" y="5">left</text><text x="72" y="5">right</text><circle id="mvDot" r="15" class="avg"/></svg>
     </div>
-    <p class="mvnote">Phones: scan, tap Start, hold it flat, tilt. Pupper tilts to everybody's average. <b>Start</b> stands Pupper up and hands it over; <b>Stop</b> levels it. <b>Walk</b>: the average steers it, slowly, for 4 s at a time (clear the floor: it can't see). <b>Both</b>: it tilts, and a big lean held for 2 s makes it walk that way, then tilt again (each change takes some seconds).</p>
+    <p class="muted small">Scan, tap Start, hold the phone flat and tilt. Walk: clear the floor, Pupper can't see where it goes.</p>
   </section>
 
-  <section class="hands t-hands">
-    <details class="fold" open><summary><h2>Hand control</h2> (steer the puppers with your hands)</summary>
-    <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="handsLabel"></div></div>
-    <p id="handsDebug"></p>
-    <p id="handsPrompt">Turn on the camera to steer both puppers with your hands. Stand them up first (S).</p>
-    <div class="hand-buttons">
-      <button id="camBtn">Start camera</button>
-      <button id="confirmBtn" disabled>Confirm start (Enter)</button>
-      <button id="resetBtn" disabled>New start pose (R)</button>
+  <!-- More: drive both by keys, the tricks, hop mode and bamboo mode. For testing, not the demo. -->
+  <section class="panel t-drive">
+    <p class="muted small">For testing. Sending: <b id="doing">nothing yet</b></p>
+    <div class="controls">
+      <div class="pad">
+        <button data-hold="ccw" title="circle counter-clockwise (Q)">↺</button>
+        <button data-hold="up" title="forward (Up)">↑</button>
+        <button data-hold="cw" title="circle clockwise (E)">↻</button>
+        <button data-hold="left" title="turn left (Left)">←</button>
+        <button data-hold="down" title="back (Down)">↓</button>
+        <button data-hold="right" title="turn right (Right)">→</button>
+      </div>
+      <div class="actions">
+        <button data-cmd="jump" id="jumpBtn">Jump<kbd>Space</kbd></button>
+        <button data-cmd="jump_left" data-jumpturn>Turn left<kbd>A</kbd></button>
+        <button data-cmd="jump_right" data-jumpturn>Turn right<kbd>D</kbd></button>
+        <button data-cmd="finale" data-jumpturn>Finale<kbd>F</kbd></button>
+        <button id="hopBtn" aria-pressed="false">Hop mode<kbd>H</kbd></button>
+        <button id="loopBtn" aria-pressed="false">Loop<kbd>O</kbd></button>
+        <button id="bambooBtn" class="wide" disabled>Bamboo mode<kbd>M</kbd></button>
+        <button id="bambooBack" disabled>Hop back</button>
+        <button id="bambooForward" disabled>Hop forward</button>
+        <button data-cmd="stop" id="stop">Stop<kbd>X</kbd></button>
+      </div>
     </div>
-    <ul>
-      <li>The puppers start facing each other. Hands together: both walk towards each other. Hands apart: both back away.</li>
-      <li>Turn your hands like a steering wheel: both circle that way around each other, still face to face
-        (Q and E do the same). It assumes they start about 1.5 m apart.</li>
-      <li>A fist: both jump, once per fist (open your hand and make a fist again to jump again).</li>
-      <li>Hands down, back at the start, or out of view: both stand still.</li>
-      <li>Walking by hand stops by itself after 3 s: bring your hands back to the start to go again.</li>
-      <li>The arrow keys and STOP always win over your hands.</li>
-    </ul>
-    </details>
+    <p class="muted small" id="loopWhy"></p>
   </section>
-
-  <section class="hands rope t-rope">
-    <h2>Jump rope</h2>
-    <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="ropeLabel"></div></div>
-    <p id="ropeStatus"></p>
-    <p id="ropePrompt">In the RopeWatch app on the phone: Connect, with "Send this phone's motion" on. Stand Pupper up (S), then J.</p>
-    <div class="hand-buttons">
-      <button id="ropeBtn" aria-pressed="false">Jump rope: off (J)</button>
-      <button id="recBtn" aria-pressed="false">Record</button>
-      <button id="ropeWithBtn">Jump with: hop</button>
-    </div>
-    <label class="lead">Hop this early: <input id="leadInput" type="range" min="0.00" max="1.20" step="0.01" value="0.55">
-      <span id="leadLabel">0.55 s</span></label>
-    <ul>
-      <li>Tape the phone along the rope handle, <b>top end towards the rope</b>. It sends the handle's tilt through the
-        RopeWatch app (watch/README.md): the rope end tips up as the rope goes over the top, and down as it comes under. The view above draws it: the dips are the bottoms of your turns.</li>
-      <li>Press J and turn at a steady, slightly slow pace, about 0.75 turns a second. Each time the handle comes
-        over the top, Pupper hops, from the very first turn.</li>
-      <li>The rope hits its feet? Slide "Hop this early" up. It lands before the rope arrives? Slide it down.
-        Record saves the run (in ~/rope_logs/ on the Pi) for checking.</li>
-    </ul>
-    <details class="more"><summary>More: camera tracking, other timings</summary>
-    <div class="hand-buttons">
-      <button id="srcBtn">Track: phone (T)</button>
-      <button id="ropeCamBtn">Start camera</button>
-      <button id="timingBtn">Timing: top (B)</button>
-    </div>
-    <label class="lead">Beat: <input id="tempoInput" type="range" min="0.20" max="1.50" step="0.05" value="0.90">
-      <span id="tempoLabel">0.90 turns a second</span></label>
-    <ul>
-      <li>Stand side-on to the camera, turning arm towards it, so it sees your wrist go round. Track: blue tape (the
-        default) follows a strip of blue tape on the turning wrist (a ring on the video): only the tape has to be in
-        the picture. Track: phone (the default) uses the phone's motion instead (the RopeWatch app, watch/README.md): no camera, no
-        framing; the canvas shows its upward acceleration, peaking at the bottom of each turn. Track: body uses the pose tracker, which needs your whole upper body in the
-        picture while you turn. A red frame means it can't see what it follows.</li>
-      <li><b>Jump with: hop</b> (the default) uses the small hop trick, in hop mode. <b>Jump with: jump</b>
-        uses the course jump, from standing (J stands Pupper up from hop mode): it is higher (7-8 cm against
-        3 cm), but Pupper can do one only about every 2.3 s, so it suits a turn at a time (or a slow
-        turn); a turn sooner than that gets no jump. Each choice keeps its own "Hop this early".</li>
-      <li><b>Timing: top</b> (the default; B switches to follow, then beat). No beeps, nothing to learn first:
-        press J, and each time your wrist comes over the top of its turn, Pupper hops, so it is in the air as the
-        rope comes down to its feet half a turn later, from the very first turn. After two turns it knows your
-        top-to-bottom time and starts each hop "Hop this early" before the bottom. The hop needs about 0.55 s,
-        so turn a little slower than you'd like: about 0.75 turns a second or slower (the status line says if
-        your top-to-bottom time is too short). Works with the phone and the camera.</li>
-      <li><b>Timing: beat</b>. Press J: three low beeps count in at the "Beat" speed,
-        then a high beep every turn. Start turning on the count-in and land the rope on the high beeps. Pupper
-        starts its hop "Hop this early" before each high beep, from the very first one, so it can stand under
-        the rope from the start.</li>
-      <li>In beat timing the camera is the safety: no hops while your wrist is out of view, and after the first
-        two beats only while the rope really turns at about the beat's speed (within 25%) and lands near the
-        beeps. If you're a little ahead of or behind the beeps, the hops move with you.</li>
-      <li><b>Timing: follow</b> needs no beeps: press J, get into position with the handle low (a 2 second
-        countdown), and start turning at the beep (Go). Pupper learns your rhythm and joins in on about the
-        third turn, hopping only while it is steady (0.5 to 1.6 turns a second) and your wrist is in view.</li>
-      <li>Jump rope mode needs hop mode (J turns it on); H, S, L, STOP and the e-stop work as always.</li>
-      <li>Record saves what the tracker sees (every frame's arm points and verdict, and two pictures a second) on
-        the Pi, in ~/rope_logs/, to look for detection problems. Press it again to stop.</li>
-    </ul>
-    </details>
-  </section>
-
-  <p class="note t-drive">Stand up first. Hold an arrow to walk or turn, or Q / E to circle, and both stop when you let go. If this
-    page closes or loses its connection, both robots stand still. The gamepad's e-stop (right stick) works as always.
-    Below 15% battery a robot won't stand up or jump.</p>
-  <p class="note t-drive"><b>Hop mode</b> (H): both get into a bent-knee ready stance, and Space makes both do one small,
-    fast hop (the hop trick). Walking, turning and hand control are off in hop mode. H again, or S, stands them back up.</p>
 </main>
 
-<footer class="bar"><button data-cmd="stand">Stand up</button><button data-cmd="stop" class="barstop">STOP</button><button data-cmd="lie">Lie down</button><button id="estop" disabled>E-STOP</button></footer>
+<footer class="bar">
+  <button data-cmd="stand">Stand up<kbd>S</kbd></button>
+  <button data-cmd="stop">Stop<kbd>X</kbd></button>
+  <button data-cmd="lie">Lie down<kbd>L</kbd></button>
+  <button id="estop" class="danger" disabled>E-STOP</button>
+</footer>
 
 <script>
 const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", q: "ccw", e: "cw" };
@@ -269,13 +247,15 @@ const keyOf = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];  // Q and q alike
 const held = [];  // the arrows held now, newest last: the newest one counts
 let ws = null;
 let handHold = "none", handAt = -1e9;  // the hands' key (hands.js), and when they last said it
+let handHolds = null;  // One hand each: a key per robot from hands.js (null: both hands steer both)
 let bambooMode = false;
 let hopMode = false;  // hop mode: space hops; no walking, no hand control
 let ropeMode = false;  // jump rope mode: the camera times the hops (or jumps)
 let lastStatus = null;  // the robots' last status (render), for checks before J
 let hopAskedLast = null;  // each robot's last reply when hop mode was asked for
 let ropeAskedLast = null;  // ... and when jump rope mode was turned on
-let ropeWith = "hop";  // what jump rope mode sends: "hop" (the hop trick, in hop mode) or "jump" (the course jump, standing)
+let ropeRobot = 0;  // which robot jumps rope (the Pi says, in the status); the other stands still
+let ropeWith = "jump";  // what jump rope mode sends: "hop" (the hop trick, in hop mode) or "jump" (the course jump, standing)
 let lastRopeJump = -1e9;  // when jump rope mode last sent a jump
 const JUMP_BUSY_MS = 2300;  // a jump keeps Pupper busy about 2.2 s
 const HAND_STALE_MS = 300;  // a frozen camera or a hidden tab must not leave them walking
@@ -295,7 +275,9 @@ function send(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.st
 function sendHold() {
   if (bambooMode || hopMode) return send({ hold: "none", source: "keys" });  // no walking in hop mode
   if (held.length) return send({ hold: held.at(-1), source: "keys" });  // keys win over hands
-  const hands = performance.now() - handAt < HAND_STALE_MS ? handHold : "none";
+  const fresh = performance.now() - handAt < HAND_STALE_MS;
+  if (fresh && handHolds) return send({ hold: "none", holds: handHolds, source: "hands" });  // one hand each
+  const hands = fresh ? handHold : "none";
   send({ hold: hands, source: hands === "none" ? "keys" : "hands" });
 }
 setInterval(sendHold, 50);  // 20 a second, held or not: drive_both.py stops both if we go quiet
@@ -314,32 +296,36 @@ function render(status) {
   // hop mode refused by every robot (not standing, low battery, no hop trick): show it off again. Only a
   // refusal said since we asked (hopAskedLast): the last reply from before is still in the status
   if (hopMode && hopAskedLast && status.robots.length
-      && status.robots.every((r, i) => r.last !== hopAskedLast[i] && /^no hop mode/.test(r.last))) {
+      && status.robots.every((r, i) => hopAskedLast[i] === null || (r.last !== hopAskedLast[i] && /^no hop mode/.test(r.last)))) {
     setHopMode(false);
     document.getElementById("ropePrompt").textContent = `Hop mode refused: ${status.robots[0].last.replace(/^no hop mode: /, "")}`;
   }
   lastStatus = status;
+  ropeRobot = status.rope_robot ?? 0;
+  const rb = document.getElementById("ropeRobotBtn");
+  rb.textContent = `Pupper: ${status.robots[ropeRobot]?.name ?? "the first one"}`;
+  rb.disabled = status.robots.length < 2;
   showMove(status.move);
-  if (!document.body.dataset.tab) tab(status.demo ? "move" : "drive");
+  if (!document.body.dataset.tab) tab(status.robots.every((r) => /^no robot/.test(r.state)) ? "move" : "hands");
   const es = document.getElementById("estop");
   es.disabled = status.estop === null || status.estop === undefined || status.estop < 1;
-  es.textContent = es.disabled ? "E-STOP: not ready" : "E-STOP (Backspace)";
+  es.textContent = es.disabled ? "E-STOP: not ready" : "E-STOP";
   if (bambooMode !== Boolean(status.bamboo)) {
     bambooMode = Boolean(status.bamboo);
     if (looping) setLoop(false);
     if (ropeMode) setRopeMode(false);
     if (hopMode) setHopMode(false);
-    handHold = "none";
+    dropHands();
     releaseAll();
   }
   const bReady = bambooMode && status.bamboo_armed && status.robots.length === 1 && status.robots[0].state === "bamboo mode: ready";
   const b = document.getElementById("bambooBtn");
   b.disabled = !status.bamboo_solo || (!bambooMode && (hopMode || ropeMode || looping || !status.robots[0]?.state.startsWith("standing, ready to walk")));
-  b.firstChild.textContent = bambooMode ? "Bamboo mode: on (M exits when ready; S recovers)" : "Bamboo mode: off";
+  b.classList.toggle("on", bambooMode);
   document.getElementById("bambooBack").disabled = !bReady;
   document.getElementById("bambooForward").disabled = !bReady;
   // jump rope mode on and a robot refusing its hops or jumps: say why in the jump rope panel
-  const refusing = ropeMode && status.robots.find((r, i) => ropeAskedLast && r.last !== ropeAskedLast[i]
+  const refusing = ropeMode && status.robots.find((r, i) => i === ropeRobot && ropeAskedLast && r.last !== ropeAskedLast[i]
     && /^no (jump|hop)\b/.test(r.last) && !/NOT CONNECTED/.test(r.state));
   if (refusing) document.getElementById("ropePrompt").textContent = `${refusing.name} refused: ${refusing.last.replace(/^no /, "")}`;
   loopStep(status);
@@ -357,11 +343,10 @@ function setLoop(on, why = "") {
   looping = on;
   const btn = document.getElementById("loopBtn");
   btn.setAttribute("aria-pressed", String(on));
-  btn.firstChild.textContent = on ? `Loop ${hopMode ? "hops" : "jumps"}: on` : "Loop jumps: off";
-  document.getElementById("loopWhy").textContent = on ? "Looping: the next one as soon as every robot is ready. Any key or STOP ends it." : why;
+  document.getElementById("loopWhy").textContent = on ? "Looping: the next one as soon as every robot is ready. Any key or Stop ends it." : why;
   if (on) { if (ropeMode) setRopeMode(false); releaseAll(); loopSentAt = -1e9; loopLastSaid = null; }
 }
-let mvLink = null, moveBusy = false;
+let mvLink = null, moveBusy = false, mvAskedAt = -1e9;  // mvAskedAt: when the page last asked for the QR code
 function showMove(m) {  // Move Pupper: drive_both.py --solo
   const $ = (id) => document.getElementById(id);
   if (!m) return;
@@ -369,14 +354,14 @@ function showMove(m) {  // Move Pupper: drive_both.py --solo
   if (moveBusy && looping) setLoop(false);
   const link = m.link || "";
   if (link !== mvLink) { mvLink = link; if (link) $("mvQr").src = "/qr.png?" + encodeURIComponent(link); else $("mvQr").removeAttribute("src"); }
-  $("mvOpening").textContent = m.phase === "closed" ? "" : "Opening the link… about 15 seconds";
+  $("mvOpening").textContent = m.phase === "closed" && m.why ? `No QR code: ${m.why}` : "Opening the link… about 15 seconds";
   $("mvCount").textContent = m.phase === "closed" ? "" : `${m.n || 0} ${m.n === 1 ? "phone" : "phones"}`;
   const r = m.roll || 0, p = m.pitch || 0, k = Math.min(1, 40 / (Math.hypot(r, p) || 1));
   $("mvDot").style.transform = `translate(${r * k * 100 / 40}px, ${-p * k * 100 / 40}px)`;
-  const words = { closed: "Show the QR code to begin.", open: "Ready. Press Start.", standing: "Standing up…", taking: "Handing the legs to the crowd…", live: "The crowd has Pupper.", walking: m.spent ? "Hold your phones level to walk again." : "The crowd walks Pupper.", giving: "Going level…" };
-  $("mvText").textContent = m.why || words[m.phase];
-  $("mvOpen").textContent = m.phase === "closed" ? "Show the QR code" : "Close";
-  $("mvOpen").disabled = moveBusy;
+  const words = { closed: "Opening the link…", open: "Ready. Press Start.", standing: "Standing up…", taking: "Handing the legs to the crowd…", live: "The crowd has Pupper.", walking: m.spent ? "Hold your phones level to walk again." : "The crowd walks Pupper.", giving: "Going level…" };
+  if (m.phase === "closed" && performance.now() - mvAskedAt > 10000) { mvAskedAt = performance.now(); send({ cmd: "move_open" }); }  // the QR code is always up
+  const inHop = m.phase === "open" && hopMode ? "Pupper is in hop mode: press Stand up first." : "";
+  $("mvText").textContent = m.why || inHop || words[m.phase];
   $("mvGo").disabled = m.phase !== "open" || bambooMode || hopMode || ropeMode || /NOT CONNECTED|connecting|FALLEN|no robot/.test(lastStatus?.robots[0]?.state || "");
   $("mvLevel").disabled = !["standing", "live", "walking"].includes(m.phase);
   for (const b of document.querySelectorAll("[data-style]")) { b.classList.toggle("on", b.dataset.style === m.style); b.disabled = moveBusy; }
@@ -389,8 +374,7 @@ function loopStep(status) {
   if (!robots.length) return setLoop(false, "Loop stopped: no robot is connected.");
   if (robots.some((r) => /FALLEN/.test(r.state))) return setLoop(false, "Loop stopped: a robot fell over.");
   if (robots.some((r) => /^lying down|^in /.test(r.state))) return setLoop(false, "Loop stopped: stand them up first (S).");
-  const handsDriving = performance.now() - handAt < HAND_STALE_MS && handHold !== "none";  // as sendHold reads them
-  if (held.length || handsDriving) return setLoop(false, "Loop stopped: you're driving.");
+  if (held.length || handsDriving()) return setLoop(false, "Loop stopped: you're driving.");
   // a refusal said since our last send (low battery, not standing, ...): stop, and say why
   const refused = loopLastSaid && status.robots.find((r, i) => r.last !== loopLastSaid[i] && /^no (jump|hop)/.test(r.last));
   if (refused) return setLoop(false, `Loop stopped: ${refused.name} said "${refused.last}".`);
@@ -402,9 +386,7 @@ function loopStep(status) {
 }
 function robotCard(r) {
   const card = el("div", "robot");
-  const title = el("h2");
-  title.append(el("span", "", r.name));
-  card.append(title);
+  card.append(el("div", "top", r.name));
   const bad = /FALLEN|NOT CONNECTED/.test(r.state);
   card.append(el("div", "state" + (bad ? " bad" : ""), r.state));
 
@@ -415,8 +397,8 @@ function robotCard(r) {
   const fill = el("span");
   fill.style.width = (b && !b.wall ? b.pct : 0) + "%";
   meter.append(fill);
-  const reading = !b ? "battery: reading…" : b.wall ? `power supply (${b.volts.toFixed(1)} V)`
-                : `${b.pct}% · ${b.volts.toFixed(2)} V` + (b.pct < 15 ? " · charge it" : "");
+  const reading = !b ? "battery…" : b.wall ? `power supply · ${b.volts.toFixed(1)} V`
+                : `${b.pct}% · ${b.volts.toFixed(1)} V` + (b.pct < 15 ? " · charge it" : "");
   bat.append(meter, el("span", "reading", reading));
   card.append(bat, el("div", "last", r.last));
   return card;
@@ -443,14 +425,25 @@ function release(dir) {
   showHeld();
 }
 function releaseAll() { held.length = 0; sendHold(); showHeld(); }
+function dropHands() { handHold = "none"; handHolds = null; }  // the hands stand still until hands.js says otherwise
+function handsDriving() {  // as sendHold reads them
+  return performance.now() - handAt < HAND_STALE_MS && (handHold !== "none" || Boolean(handHolds?.some((h) => h !== "none")));
+}
 function showHeld() {
   const now = held.at(-1) || handHold;
   document.querySelectorAll("[data-hold]").forEach((b) => b.classList.toggle("on", b.dataset.hold === now));
 }
 // What hands.js calls: the hands' key, many times a second, and a command (the jump).
 window.drive = {
-  setHandHold(hold) { if (hold !== handHold) { handHold = hold; showHeld(); } handAt = performance.now(); },
+  setHandHold(hold) { handHolds = null; if (hold !== handHold) { handHold = hold; showHeld(); } handAt = performance.now(); },
+  setHandHolds(holds) { handHold = "none"; handHolds = holds; handAt = performance.now(); },  // one hand each
   command: (cmd) => { if (!bambooMode && !hopMode) command(cmd); },  // no hand control in hop mode
+  jumpOne(k) {  // one hand each: that hand's fist jumps only its robot
+    if (bambooMode || hopMode || moveBusy) return;
+    if (looping) setLoop(false);
+    send({ cmd: "jump", robot: k });
+  },
+  robotName: (k) => lastStatus?.robots[k]?.name ?? (k === 0 ? "the first pupper" : "no second pupper"),
   sendLog(payload) { send({ rope_log: payload }); },  // rope_cam.js, while recording
   ropeHop() {  // rope_cam.js: the rope reaches the bottom in "Hop this early" seconds
     if (!ropeMode || hopMode !== (ropeWith === "hop")) return;  // the hop needs hop mode; the jump, standing
@@ -469,7 +462,7 @@ function command(cmd) {
   if (bambooMode && !["stand", "lie", "stop"].includes(cmd)) return;
   if (looping) setLoop(false);  // any command of yours ends the loop
   if (cmd === "jump" && hopMode) cmd = "hop";  // in hop mode, space and the button hop
-  if (["jump_left", "jump_right", "handstand", "finale"].includes(cmd) && hopMode) return;  // not in hop mode
+  if (["jump_left", "jump_right", "finale"].includes(cmd) && hopMode) return;  // not in hop mode
   if (cmd === "stand" || cmd === "lie") setHopMode(false);  // both leave hop mode (stand_up plays first)
   if (cmd !== "stand") releaseAll();  // stop, lie down and jump all start from standing still
   send({ cmd });
@@ -479,44 +472,52 @@ function setHopMode(on) {
   if (ropeMode && on !== (ropeWith === "hop")) setRopeMode(false);  // jumping with hops needs hop mode; with jumps, not
   const btn = document.getElementById("hopBtn");
   btn.setAttribute("aria-pressed", String(on));
-  btn.firstChild.textContent = on ? "Hop mode: on" : "Hop mode: off";
   document.getElementById("jumpBtn").firstChild.textContent = on ? "Hop" : "Jump";
   document.querySelectorAll("[data-jumpturn]").forEach((b) => { b.disabled = on; });
   document.body.classList.toggle("hopping", on);
-  if (on) { held.length = 0; handHold = "none"; showHeld(); }
+  if (on) { held.length = 0; dropHands(); showHeld(); }
 }
 function setRopeMode(on) {
   ropeMode = on;
   if (window.ropeCam) window.ropeCam.setActive(on);  // on: the count-in (beat) or the 2 s countdown (follow)
   const btn = document.getElementById("ropeBtn");
   btn.setAttribute("aria-pressed", String(on));
-  btn.textContent = on ? "Jump rope: on (J)" : "Jump rope: off (J)";
+  btn.firstChild.textContent = on ? "Stop jump rope" : "Start jump rope";
+  btn.classList.toggle("primary", !on);
+  btn.classList.toggle("danger", on);
 }
 function toggleRope() {
   if (bambooMode) return;
   if (looping) setLoop(false);
   // a robot standing but not yet ready (it says "press s"): J would only be refused
-  const notReady = !ropeMode && lastStatus?.robots.find((r) => /press s/.test(r.state) && !/NOT CONNECTED/.test(r.state));
+  const notReady = !ropeMode && lastStatus?.robots.find((r, i) => i === ropeRobot && /press s/.test(r.state) && !/NOT CONNECTED/.test(r.state));
   if (notReady) {
     document.getElementById("ropePrompt").textContent = `${notReady.name} says "${notReady.state}": press S, wait until it's ready, then J.`;
     return;
   }
   if (!ropeMode && !(window.ropeCam && window.ropeCam.ready())) {  // the camera running, or the phone chosen
-    document.getElementById("ropePrompt").textContent = "Choose Track: phone (under More), or Start camera, then J.";
+    document.getElementById("ropePrompt").textContent = "Choose Track: phone, or start the camera (both under Settings), then J.";
     return;
   }
   if (!ropeMode) ropeAskedLast = lastStatus ? lastStatus.robots.map((r) => r.last) : null;
   // with hops, hop mode must be on; with jumps, off (the jump starts from standing): switch first
-  if (!ropeMode && hopMode !== (ropeWith === "hop")) toggleHop();
+  if (!ropeMode && hopMode !== (ropeWith === "hop")) toggleHop("rope");  // only the robot that jumps rope
   setRopeMode(!ropeMode);
 }
-function toggleHop() {
+function toggleHop(source) {  // source "rope": only the robot that jumps rope; otherwise every robot
   if (bambooMode) return;
   if (looping) setLoop(false);
   const on = !hopMode;
-  hopAskedLast = lastStatus ? lastStatus.robots.map((r) => r.last) : null;
+  hopAskedLast = lastStatus ? lastStatus.robots.map((r, i) => (source === "rope" && i !== ropeRobot ? null : r.last)) : null;
   setHopMode(on);
-  send({ cmd: on ? "hop_on" : "hop_off" });
+  send({ cmd: on ? "hop_on" : "hop_off", source });
+}
+function nextRopeRobot() {  // the other robot jumps rope; hop mode (if on) ends on every robot first
+  const n = lastStatus?.robots.length ?? 1;
+  if (n < 2) return;
+  if (ropeMode) setRopeMode(false);  // a new choice starts with a new J
+  if (hopMode) toggleHop();
+  send({ cmd: "rope_robot", robot: (ropeRobot + 1) % n });
 }
 
 function bambooHop(cmd) {
@@ -528,10 +529,27 @@ function toggleBamboo() {
   if (!lastStatus?.bamboo_solo || document.getElementById("bambooBtn").disabled) return;
   if (bambooMode) { send({cmd:"bamboo_off"}); return; }
   if (hopMode || ropeMode || looping) return;
-  handHold = "none"; releaseAll(); send({cmd:"bamboo_on"});
+  dropHands(); releaseAll(); send({cmd:"bamboo_on"});
 }
 addEventListener("keydown", (e) => {
-  if (e.key.toLowerCase() === "m") { e.preventDefault(); if (!e.repeat) toggleBamboo(); return; }
+  const k = e.key.toLowerCase(), on = document.body.dataset.tab;
+  if (k === "s" && !e.repeat) return command("stand");  // these work on every tab
+  if (k === "l" && !e.repeat) return command("lie");
+  if (k === "x" || e.key === "Escape") return command("stop");
+  if (on === "hands") {
+    if (e.key === "Enter" && window.hands) { e.preventDefault(); window.hands.confirm(); }
+    else if (k === "r" && window.hands) window.hands.startOver();
+    else if (k === "g" && !e.repeat) document.getElementById("eachBtn").click();
+    return;
+  }
+  if (on === "rope") {
+    if (k === "j" && !e.repeat) toggleRope();
+    else if (k === "t" && !e.repeat) document.getElementById("srcBtn").click();
+    else if (k === "b" && !e.repeat) document.getElementById("timingBtn").click();
+    return;
+  }
+  if (on !== "drive") return;
+  if (k === "m") { e.preventDefault(); if (!e.repeat) toggleBamboo(); return; }
   if (bambooMode && keyOf(e)) {
     e.preventDefault();
     if (!e.repeat && e.key === "ArrowUp") bambooHop("bamboo_forward");
@@ -539,39 +557,37 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (keyOf(e)) { e.preventDefault(); press(keyOf(e)); return; }
-  const k = e.key.toLowerCase();
   if (e.key === " ") { e.preventDefault(); if (!e.repeat) command("jump"); }
-  else if (k === "s" && !e.repeat) command("stand");
-  else if (k === "l" && !e.repeat) command("lie");
   else if (k === "a" && !e.repeat) command("jump_left");
   else if (k === "d" && !e.repeat) command("jump_right");
-  else if (k === "k" && !e.repeat) command("handstand");
   else if (k === "f" && !e.repeat) command("finale");
   else if (k === "h" && !e.repeat) toggleHop();
-  else if (k === "j" && !e.repeat) toggleRope();
-  else if (k === "t" && !e.repeat) document.getElementById("srcBtn").click();
-  else if (k === "b" && !e.repeat) document.getElementById("timingBtn").click();
   else if (k === "o" && !e.repeat) setLoop(!looping);
-  else if (k === "x" || e.key === "Escape") command("stop");
-  else if (e.key === "Enter" && window.hands) { e.preventDefault(); window.hands.confirm(); }
-  else if (k === "r" && window.hands) window.hands.startOver();
 });
 addEventListener("keyup", (e) => {
   if (keyOf(e)) { e.preventDefault(); release(keyOf(e)); }
   if (e.key === " ") e.preventDefault();  // so a focused button isn't clicked by the space bar
 });
 addEventListener("blur", releaseAll);  // keys let go while the window can't see them
-document.addEventListener("visibilitychange", () => { if (document.hidden) { releaseAll(); handHold = "none"; if (looping) setLoop(false, "Loop stopped: the page was hidden."); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { releaseAll(); dropHands(); if (looping) setLoop(false, "Loop stopped: the page was hidden."); } });
 
 document.querySelectorAll("[data-hold]").forEach((b) => {
   b.addEventListener("pointerdown", (e) => { b.setPointerCapture(e.pointerId); press(b.dataset.hold); });
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => release(b.dataset.hold));
 });
-document.getElementById("mvOpen").addEventListener("click", () => send({ cmd: lastStatus?.move?.phase === "closed" ? "move_open" : "move_close" }));
 document.getElementById("mvGo").addEventListener("click", () => { releaseAll(); send({ cmd: "move_start" }); });
 document.getElementById("mvLie").addEventListener("click", () => command("lie"));
 for (const b of document.querySelectorAll("[data-style]")) b.addEventListener("click", () => send({ cmd: "move_style", style: b.dataset.style }));
-function tab(name) { document.body.dataset.tab = name; for (const b of document.querySelectorAll(".tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name); }
+// Leaving a tab ends what it was doing, so nothing on a tab you can't see drives a pupper.
+function tab(name) {
+  const was = document.body.dataset.tab;
+  if (was === name) return;
+  if (was === "hands") window.hands?.turnOff();
+  if (was === "rope") { if (ropeMode) setRopeMode(false); window.ropeCam?.turnOff(); }
+  if (was === "drive") { if (looping) setLoop(false); releaseAll(); }
+  document.body.dataset.tab = name;
+  for (const b of document.querySelectorAll(".tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name);
+}
 for (const b of document.querySelectorAll(".tabs [data-tab]")) b.addEventListener("click", () => tab(b.dataset.tab));
 const estop = () => { releaseAll(); send({ cmd: "estop" }); };
 document.getElementById("estop").addEventListener("click", estop);
@@ -581,9 +597,10 @@ document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click
 document.getElementById("bambooBtn").addEventListener("click", toggleBamboo);
 document.getElementById("bambooForward").addEventListener("click", () => bambooHop("bamboo_forward"));
 document.getElementById("bambooBack").addEventListener("click", () => bambooHop("bamboo_backward"));
-document.getElementById("hopBtn").addEventListener("click", toggleHop);
+document.getElementById("hopBtn").addEventListener("click", () => toggleHop());
 document.getElementById("loopBtn").addEventListener("click", () => setLoop(!looping));
 document.getElementById("ropeBtn").addEventListener("click", toggleRope);
+document.getElementById("ropeRobotBtn").addEventListener("click", nextRopeRobot);
 document.querySelectorAll("button").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));  // keep focus off buttons
 
 connect();
@@ -592,26 +609,37 @@ connect();
   import { Hands } from "./hands.js";
   import { RopeCam } from "./rope_cam.js";
   const $ = (id) => document.getElementById(id);
+  const handsCam = document.querySelector(".t-hands .cam");
   window.hands = new Hands(window.drive, {
-    video: document.querySelector(".cam video"), canvas: document.querySelector(".cam canvas"),
-    prompt: $("handsPrompt"), debug: $("handsDebug"), label: $("handsLabel"), camBtn: $("camBtn"), confirmBtn: $("confirmBtn"), resetBtn: $("resetBtn"),
+    video: handsCam.querySelector("video"), canvas: handsCam.querySelector("canvas"),
+    prompt: $("handsPrompt"), debug: $("handsDebug"), label: $("handsLabel"), camBtn: $("camBtn"), stopBtn: $("camStopBtn"),
+    confirmBtn: $("confirmBtn"), resetBtn: $("resetBtn"),
   });
   $("camBtn").addEventListener("click", () => window.hands.turnOn());
+  $("camStopBtn").addEventListener("click", () => window.hands.turnOff());
   $("confirmBtn").addEventListener("click", () => window.hands.confirm());
   $("resetBtn").addEventListener("click", () => window.hands.startOver());
+  $("eachBtn").addEventListener("click", () => {
+    const on = !window.hands.each;
+    window.hands.setEach(on);
+    $("eachBtn").setAttribute("aria-pressed", String(on));
+    $("swapBtn").disabled = !on;
+  });
+  $("swapBtn").addEventListener("click", () => window.hands.swap());
 
   const rope = document.querySelector(".rope");
   window.ropeCam = new RopeCam(window.drive, {
     video: rope.querySelector("video"), canvas: rope.querySelector("canvas"),
-    prompt: $("ropePrompt"), status: $("ropeStatus"), camBtn: $("ropeCamBtn"),
+    prompt: $("ropePrompt"), status: $("ropeStatus"), camBtn: $("ropeCamBtn"), stopBtn: $("ropeCamStopBtn"),
   });
   $("ropeCamBtn").addEventListener("click", () => window.ropeCam.turnOn());
+  $("ropeCamStopBtn").addEventListener("click", () => { if (ropeMode && window.ropeCam.source !== "watch") setRopeMode(false); window.ropeCam.turnOff(); });
   window.ropeCam.setSource("watch");  // the phone or watch (the RopeWatch app) by default: no camera needed
   $("srcBtn").addEventListener("click", () => {
     if (ropeMode) setRopeMode(false);  // a new source starts with a new J
     const next = { tape: "body", body: "watch", watch: "tape" }[window.ropeCam.source];
     window.ropeCam.setSource(next);
-    $("srcBtn").textContent = { tape: "Track: blue tape (T)", body: "Track: body (T)", watch: "Track: phone (T)" }[next];
+    $("srcBtn").firstChild.textContent = { tape: "Track: blue tape", body: "Track: body", watch: "Track: phone" }[next];
   });
   $("recBtn").addEventListener("click", () => {
     const btn = $("recBtn");
@@ -626,7 +654,7 @@ connect();
   setLead();
   // what jump rope mode sends; each keeps its own beat and lead
   const kinds = { hop: { tempo: 0.9, lead: 0.55 },  // 0.55: 0.45 was late on the robot (2026-11-29)
-                  jump: { tempo: 0.38, lead: 0.25 } };  // 0.25: a jump 0.30 s after the top (hops were early at 0.15)
+                  jump: { tempo: 0.40, lead: 1.0 } };  // the default: jump, 1.0 s early (2026-11-30)
   $("ropeWithBtn").addEventListener("click", () => {
     if (ropeMode) setRopeMode(false);  // a new choice starts with a new J
     kinds[ropeWith] = { tempo: Number($("tempoInput").value), lead: Number($("leadInput").value) };
@@ -639,7 +667,7 @@ connect();
     if (ropeMode) setRopeMode(false);  // a new timing starts with a new J
     const next = { top: "follow", follow: "beat", beat: "top" }[window.ropeCam.timing];
     window.ropeCam.setTiming(next);
-    $("timingBtn").textContent = `Timing: ${next} (B)`;
+    $("timingBtn").firstChild.textContent = `Timing: ${next}`;
   });
   const tempo = $("tempoInput");
   const setTempo = () => {

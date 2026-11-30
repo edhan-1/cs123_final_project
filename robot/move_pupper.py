@@ -30,7 +30,7 @@ sys.path.insert(0, str(CROWD))
 import server as crowd_server  # noqa: E402  (crowd/server.py)
 
 STAND_S, READY_S, LIVE_S, GIVE_S = 15.0, 30.0, 8.0, 8.0  # the longest each change of hands may take
-STYLES = ("tilt", "walk", "both")
+STYLES = ("tilt", "walk")  # "both" is left out of the demo for now: add it back here and on the page
 # walking: nothing up to DEAD_DEG of average tilt, the most at FULL_DEG
 DEAD_DEG, FULL_DEG = 8.0, 25.0
 WALK_MS, BACK_MS, TURN_DEG_S = 0.22, 0.15, 40.0  # at most: forward, back (m/s), turning. The arrow keys: 0.3 and 45

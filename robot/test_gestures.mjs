@@ -1,7 +1,7 @@
 // Checks of the hand gestures (gestures.js) with made-up hands: no camera, nothing moves.
 //   ~/.local/node/bin/node robot/test_gestures.mjs
 import assert from "node:assert/strict";
-import { Gestures, HOLD_MS, gestureNow, isFist, isOpen, measure, startPose } from "./gestures.js";
+import { DROP_HANDS, EachHand, Gestures, HOLD_MS, gestureNow, isFist, isOpen, measure, startPose, stickNow, whichHands } from "./gestures.js";
 
 /** A made-up MediaPipe hand: 21 points, palm near (x, y), wrist-to-middle-knuckle = size. */
 function hand(x, y, { size = 0.1, fist = false } = {}) {
@@ -176,6 +176,80 @@ check("if MediaPipe names both hands the same, the places decide", () => {
   assert.equal(measure(turned(30), ["Left", "Left"], start.leftLabel).by, "places");
   assert.equal(gestureNow(turned(30), start, "neutral", ["Left", "Left"]), "clockwise");
   assert.equal(measure(turned(30), ["Left", "Right"], start.leftLabel).by, "names");
+});
+
+// ---------------------------------------------------------------- one hand each
+// The start: pair(0.4), so the person's right hand at x 0.3 (the picture's left) and their left
+// hand at x 0.7, both at y 0.4, hands 0.1 big: one hand size is 0.1 of the picture.
+const R0 = { x: 0.3, y: 0.4 }, L0 = { x: 0.7, y: 0.4 };
+const both = (l, r, opt = {}) => [hand(l.x, l.y, opt.left), hand(r.x, r.y, opt.right)];  // [left, right]
+const moved = (p, dx, dy) => ({ x: p.x + dx, y: p.y + dy });
+
+check("one hand each: the start pose remembers where each hand was", () => {
+  const { start } = startPose(pair(0.4));
+  assert.ok(Math.abs(start.palms.right.x - 0.3) < 0.01 && Math.abs(start.palms.left.x - 0.7) < 0.01);
+  assert.ok(Math.abs(start.sizes.left - 0.1) < 0.001 && Math.abs(start.middleX - 0.5) < 0.001);
+});
+
+check("one hand each: a hand is a joystick, measured from its start, in hand sizes", () => {
+  const { start } = startPose(pair(0.4));
+  const home = start.palms.right, size = start.sizes.right;
+  const at = (dx, dy, opt) => stickNow(hand(R0.x + dx, R0.y + dy, opt), home, size);  // moved from where it was drawn
+  assert.equal(at(0, 0), "neutral");
+  assert.equal(at(0, -0.05), "neutral");                    // half a hand up: not yet
+  assert.equal(at(0, -0.12), "forward");                    // up
+  assert.equal(at(0, 0.12), "back");                        // a little down
+  assert.equal(at(0, 0.1 * DROP_HANDS + 0.02), "down");     // dropped: stand still
+  assert.equal(at(0.12, 0), "left");                        // larger x: the person's left
+  assert.equal(at(-0.12, 0), "right");
+  assert.equal(at(0.12, -0.2), "forward");                  // both ways: the bigger one wins
+  assert.equal(at(0, 0, { fist: true }), "fist");
+  assert.equal(at(0, 0.4, { fist: true }), "down");         // dropped with a fist: never a jump
+  assert.equal(stickNow(undefined, home, size), "lost");
+  assert.equal(stickNow(hand(R0.x, R0.y - 0.08), home, size, "forward"), "forward");  // the gap: stays
+  assert.equal(stickNow(hand(R0.x, R0.y - 0.08), home, size, "neutral"), "neutral");
+});
+
+check("one hand each: which hand is which, with one or two in view", () => {
+  for (const names of NAMES) {
+    const { start } = startPose(both(L0, R0), names);
+    assert.deepEqual(whichHands(both(L0, R0), names, start), ["left", "right"]);
+    assert.deepEqual(whichHands([hand(R0.x, R0.y)], [names[1]], start), ["right"]);
+    // the right hand alone, crossed over to the left half: its name still says right
+    assert.deepEqual(whichHands([hand(0.8, 0.4)], [names[1]], start), ["right"]);
+  }
+  const { start } = startPose(both(L0, R0));                 // no names: by which half it is in
+  assert.deepEqual(whichHands([hand(0.35, 0.4)], [], start), ["right"]);
+  assert.deepEqual(whichHands([hand(0.65, 0.4)], [], start), ["left"]);
+});
+
+check("one hand each: each hand steers its own robot, each waiting out HOLD_MS", () => {
+  const e = new EachHand(startPose(both(L0, R0), ["Left", "Right"]).start);
+  const names = ["Left", "Right"];
+  const pic = both(moved(L0, 0, -0.15), moved(R0, -0.15, 0));  // left hand up, right hand to the right
+  let out = e.update(pic, 0, names);
+  assert.deepEqual([out.left.hold, out.right.hold], ["none", "none"]);
+  out = e.update(pic, HOLD_MS, names);
+  assert.deepEqual([out.left.hold, out.right.hold], ["up", "right"]);
+  out = e.update(both(moved(L0, 0, -0.15), R0), 400, names);   // right hand back home: it stops at once
+  assert.deepEqual([out.left.hold, out.right.hold], ["up", "none"]);
+});
+
+check("one hand each: a hand out of view stops only its own robot", () => {
+  const e = new EachHand(startPose(both(L0, R0), ["Left", "Right"]).start);
+  e.update(both(moved(L0, 0, -0.15), moved(R0, 0, -0.15)), 0, ["Left", "Right"]);
+  e.update(both(moved(L0, 0, -0.15), moved(R0, 0, -0.15)), HOLD_MS, ["Left", "Right"]);
+  const out = e.update([hand(R0.x, R0.y - 0.15)], 400, ["Right"]);  // the left hand left the picture
+  assert.deepEqual([out.left.gesture, out.left.hold, out.right.hold], ["lost", "none", "up"]);
+});
+
+check("one hand each: a fist jumps only that hand's robot, once", () => {
+  const e = new EachHand(startPose(both(L0, R0)).start);
+  const fist = both(L0, R0, { right: { fist: true } });
+  e.update(fist, 0);
+  const out = e.update(fist, HOLD_MS);
+  assert.deepEqual([out.left.jump, out.right.jump, out.right.hold], [false, true, "none"]);
+  assert.equal(e.update(fist, HOLD_MS + 50).right.jump, false);
 });
 
 console.log(`\n${n} checks passed`);

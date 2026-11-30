@@ -17,7 +17,6 @@ The page (drive_both.html):
     Q / E           hold to circle counter-clockwise / clockwise, face to face
     space           jump (standing still); in hop mode, one small hop
     A / D           jump and turn a quarter turn left / right (standing still; not in hop mode)
-    K               handstand kick (standing still; not in hop mode; needs the handstand trick)
     F               finale: the jump-turn right, then a bow (standing still; not in hop mode)
     H               hop mode on / off (the hop trick: a ready stance, small fast hops)
     O               loop jumps (in hop mode, hops): the next as soon as every robot is ready
@@ -25,6 +24,7 @@ The page (drive_both.html):
                     the "Jump with" button). Beat timing: a count-in, then a
                     hop for every beep, the webcam checking the rope turns with it; follow
                     timing: a 2 s countdown, then the webcam times the hops (rope_cam.js, rope.js)
+                    Only one robot jumps rope: the "Jump rope with" button picks which
     T               what marks the wrist in jump rope mode: blue tape on it (tape.js) or the body
     B               jump rope timing: beat or follow
     (Move Pupper, with --solo: the crowd's phones tilt Pupper; its panel has the QR code, Go and Level)
@@ -33,7 +33,9 @@ It shows each robot's state, its battery, and the last thing it said.
 Its "Hand control" panel steers both with gestures in front of the laptop's webcam
 (hands.js, gestures.js): hands together, both walk forward (towards each other,
 when they start facing each other); apart, both back away; hands turned like a
-steering wheel, both circle that way, face to face; a fist stops both.
+steering wheel, both circle that way, face to face; a fist, both jump. Its "One hand
+each" button gives each hand its own robot instead: a hand moved up walks its robot
+forward, down walks it back, sideways turns it, and its fist jumps only that robot.
 
 How it works: this program starts robot/drive_agent.py on each robot (here
 directly, on the other robot over ssh) and writes the same line to both at the
@@ -104,7 +106,9 @@ MOVES = {
     "cw": (0.0, ORBIT_SIDE, -ORBIT_TURN, "circling clockwise, face to face"),
     "ccw": (0.0, -ORBIT_SIDE, ORBIT_TURN, "circling counter-clockwise, face to face"),
 }
-COMMANDS = {"stand", "jump", "handstand", "finale", "stop", "lie", "hop_on", "hop", "hop_off"}  # passed to both agents as they are
+EACH_MOVES = {"up", "down", "left", "right"}  # one hand each: a key per robot (no circling: that needs both)
+COMMANDS = {"stand", "jump", "finale", "stop", "lie", "hop_on", "hop", "hop_off"}  # passed to both agents as they are (no handstand: left out of the demo)
+ROPE_COMMANDS = {"hop_on", "hop", "hop_off", "jump"}  # from jump rope mode: only the robot chosen for it gets these
 # the page's jump-turn commands -> the line for both agents (degrees, positive to the left)
 JUMP_TURNS = {"jump_left": "jump_turn 90", "jump_right": "jump_turn -90"}
 
@@ -181,6 +185,32 @@ class Agent:
         return {"name": self.name, "state": self.state, "last": self.last, "battery": self.battery}
 
 
+class HandKey:
+    """One robot's key from its hand (One hand each). Like the hands together, walking stops
+    after HANDS_WALK_MAX_S; and after STOP, a jump or the E-STOP too. Either way, that hand
+    must rest (send "none") before its robot walks again."""
+
+    def __init__(self) -> None:
+        self.held = "none"
+        self.since = None   # when this walking began
+        self.why = ""       # why the hand must rest first ("" if it needn't)
+
+    def set(self, hold: str, now: float) -> None:
+        if hold == "none":
+            self.held, self.since, self.why = "none", None, ""
+            return
+        if self.since is None:
+            self.since = now
+        if not self.why and now - self.since > HANDS_WALK_MAX_S:
+            self.why = f"hand walked {HANDS_WALK_MAX_S:.0f} s"
+        self.held = "none" if self.why else hold
+
+    def rest(self, why: str) -> None:
+        """Stand still now, and stay still until the hand rests."""
+        self.held = "none"
+        self.why = self.why or why
+
+
 class Controller:
     """What the page asks for, turned into the same lines for every agent."""
 
@@ -189,8 +219,13 @@ class Controller:
         self.held, self.held_at = "none", -1.0  # the key the page holds, and when it last said so
         self.walk_since = None  # when the walking now began (for HANDS_WALK_MAX_S)
         self.hands_spent = False  # hands walked HANDS_WALK_MAX_S: no more until they send "none"
-        self.jumped_at = -JUMP_GAP_S
+        # One hand each: each robot's own key from its hand, and when the page last sent them
+        self.each = [HandKey() for _ in agents]
+        self.each_at = -1.0
+        self.jumped_at = -JUMP_GAP_S  # the last jump of both robots ...
+        self.jumped_one_at = [-JUMP_GAP_S for _ in agents]  # ... and of each robot on its own (a hand's fist)
         self.hopped_at = -HOP_GAP_S
+        self.rope_robot = 0  # which robot jumps rope (the page's "Jump rope with"); the other stands still
         self.pages: set[web.WebSocketResponse] = set()
         self.move = None  # Move Pupper (move_pupper.py), with --solo
         self.estops: list = []  # the page's E-STOP: one estop_agent.py per robot
@@ -213,12 +248,19 @@ class Controller:
         if "hold" in msg:  # 20 a second: "up", "down", "left", "right" or "none"
             self.held = self.limit(msg["hold"] if msg["hold"] in MOVES else "none", msg.get("source"), now)
             self.held_at = now
+            # One hand each: "holds" has a key per robot. Any message without it ends that mode.
+            holds = msg.get("holds") if msg.get("source") == "hands" else None
+            holds = holds if isinstance(holds, list) else []
+            for k, key in enumerate(self.each):
+                key.set(holds[k] if k < len(holds) and holds[k] in EACH_MOVES else "none", now)
+            self.each_at = now
         cmd = msg.get("cmd")
         if cmd == "estop":  # before anything else, whatever is going on
             for p in self.estops:
                 if p.returncode is None:
                     p.stdin.write(b"stop\n")
             self.held = "none"
+            self.rest_hands("E-STOP")
             if self.move and self.move.phase == "walking":
                 self.move.stop_walking("stop")
             if self.move and self.move.phase == "standing":
@@ -260,9 +302,24 @@ class Controller:
                 self.bamboo_exit_at = None
                 self.send_all(cmd)
             return
+        if cmd == "rope_robot":  # the page chose who jumps rope
+            k = msg.get("robot")
+            if type(k) is int and 0 <= k < len(self.agents):
+                self.rope_robot = k
+            return
+        if cmd == "jump" and "robot" in msg:  # one hand each: that hand's fist jumps only its robot
+            k = msg["robot"]
+            if type(k) is not int or not 0 <= k < len(self.agents):
+                return
+            if now - max(self.jumped_at, self.jumped_one_at[k]) < JUMP_GAP_S:
+                return
+            self.jumped_one_at[k] = now
+            self.each[k].rest("it jumped")  # the jump starts from standing still
+            self.agents[k].send("jump")
+            return
         if cmd in COMMANDS or cmd in JUMP_TURNS:
-            if cmd in ("jump", "handstand", "finale") or cmd in JUMP_TURNS:
-                if now - self.jumped_at < JUMP_GAP_S:
+            if cmd in ("jump", "finale") or cmd in JUMP_TURNS:
+                if now - max(self.jumped_at, *self.jumped_one_at) < JUMP_GAP_S:
                     return
                 self.jumped_at = now
             if cmd == "hop":
@@ -271,7 +328,11 @@ class Controller:
                 self.hopped_at = now
             if cmd != "stand":
                 self.held = "none"  # stop, lie and jump all start from standing still
-            self.send_all(JUMP_TURNS.get(cmd, cmd))
+                self.rest_hands()
+            if msg.get("source") == "rope" and cmd in ROPE_COMMANDS:
+                self.agents[self.rope_robot].send(cmd)  # jump rope: only the robot chosen for it
+            else:
+                self.send_all(JUMP_TURNS.get(cmd, cmd))
 
     def move_pupper(self, cmd: str | None) -> bool:
         """Move Pupper's commands. True: nothing else may happen (it was one, or the crowd has the legs)."""
@@ -301,24 +362,43 @@ class Controller:
             return "none"
         return hold
 
-    def doing(self) -> tuple[float, float, float, str]:
+    def rest_hands(self, why: str = "stopped") -> None:
+        """One hand each: every robot stands still until its hand rests."""
+        for key in self.each:
+            key.rest(why)
+
+    def each_on(self) -> bool:
+        """One hand each is steering now: the page said so within DEADMAN_S, with a hand moving."""
+        return time.monotonic() - self.each_at < DEADMAN_S and any(key.held != "none" for key in self.each)
+
+    def doing(self, k: int = 0) -> tuple[float, float, float, str]:
+        """What robot k is told: (forward m/s, left m/s, turn deg/s, words for the page)."""
         if self.move and self.move.busy():
             return 0.0, 0.0, 0.0, "Move Pupper: the crowd has it"
         if self.bamboo_lock:
             return 0.0, 0.0, 0.0, "bamboo mode: manual hops only"
         if self.held in MOVES and time.monotonic() - self.held_at < DEADMAN_S:
-            return MOVES[self.held]
+            return MOVES[self.held]  # keys, buttons, and both hands together: the same for every robot
+        if k < len(self.each) and self.each[k].held in EACH_MOVES and time.monotonic() - self.each_at < DEADMAN_S:
+            return MOVES[self.each[k].held]  # one hand each: this robot's hand
         if self.hands_spent:
             return 0.0, 0.0, 0.0, f"standing still: hands walked {HANDS_WALK_MAX_S:.0f} s, bring them back to the start"
+        if k < len(self.each) and self.each[k].why and time.monotonic() - self.each_at < DEADMAN_S:
+            return 0.0, 0.0, 0.0, f"standing still: {self.each[k].why}, bring that hand back to the start"
         return 0.0, 0.0, 0.0, "standing still"
+
+    def doing_words(self) -> str:
+        """The line under the cards: one for both, or one per robot while each hand steers its own."""
+        if not self.each_on() or len(self.agents) < 2:
+            return self.doing(0)[3]
+        return " · ".join(f"{a.name}: {self.doing(k)[3]}" for k, a in enumerate(self.agents))
 
     async def send_speeds(self) -> None:
         """Every turn, still or not: the agents forget a quiet sender."""
         while True:
-            vx, vy, wz, _ = self.doing()
             crowd = self.move.walk_speed() if self.move else (0.0, 0.0, 0.0)  # it walks the first robot only
             for k, a in enumerate(self.agents):
-                x, y, z = crowd if k == 0 and any(crowd) else (vx, vy, wz)
+                x, y, z = crowd if k == 0 and any(crowd) else self.doing(k)[:3]
                 a.send(f"speed {x:.3f} {y:.3f} {z:.1f}")
             await asyncio.sleep(1 / SEND_HZ)
 
@@ -338,9 +418,9 @@ class Controller:
                 self.bamboo_armed = False
                 self.bamboo_exit_at = None
                 self.held = "none"
-            status = json.dumps({"doing": self.doing()[3], "robots": [a.as_dict() for a in self.agents],
+            status = json.dumps({"doing": self.doing_words(), "robots": [a.as_dict() for a in self.agents],
                                  "bamboo": self.bamboo_lock, "bamboo_armed": self.bamboo_armed, "bamboo_solo": len(self.agents) == 1,
-                                 "move": self.move.as_dict() if self.move else None, "demo": self.demo,
+                                 "move": self.move.as_dict() if self.move else None, "demo": self.demo, "rope_robot": self.rope_robot,
                                  "estop": self.estop_listeners if self.estops and self.estops[0].returncode is None else None})
             if self.move and self.pages:
                 self.move.page_at = time.monotonic()
@@ -467,6 +547,7 @@ async def socket_handler(request: web.Request) -> web.WebSocketResponse:
         ctl.pages.discard(ws)
         if not ctl.pages:  # the last page closed: stand still now, not after the deadman
             ctl.held = "none"
+            ctl.rest_hands()
             ctl.bamboo_armed = False
             ctl.bamboo_exit_at = None
             ctl.send_all("stop")

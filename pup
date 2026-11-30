@@ -7,6 +7,12 @@ ros() {
   source "$HOME/pupperv3-monorepo/ros2_ws/install/local_setup.bash"
   export ROS_LOCALHOST_ONLY=1
 }
+# on the other Pupper (pup demo two, pup stop two): run one of our robot/ programs there, with ROS set up
+on_other() {
+  ssh -o BatchMode=yes -o ConnectTimeout=5 "$1" "source /opt/ros/jazzy/setup.bash; source ~/pupperv3-monorepo/ros2_ws/install/local_setup.bash
+    export ROS_LOCALHOST_ONLY=1; for d in ~/labs/cs123_final_project ~/cs123_group2_final_project/cs123_final_project; do
+    [ -f \$d/robot/drive_agent.py ] && cd \$d && exec $2; done; echo 'no project there'"
+}
 what=${1:-help}; [ $# -gt 0 ] && shift
 case "$what" in
   demo)
@@ -17,11 +23,13 @@ case "$what" in
       echo "Closing the page that was open..."; pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"
       for i in $(seq 1 15); do pgrep -f "[d]rive_both.py|[c]rowd/server.py|[d]rive_agent.py|[t]ilt_agent.py" >/dev/null || break; sleep 1; done
     fi
-    who=--solo
-    case "${1:-}" in two) shift; who="--other ${1:-pupper1}"; [ $# -gt 0 ] && shift ;; esac
-    lie() {  # the robot software stays on, so the next start is quick (pup stop turns it off)
+    who=--solo; other=""
+    case "${1:-}" in two) shift; other=${1:-pupper1}; who="--other $other"; [ $# -gt 0 ] && shift ;; esac
+    lie() {  # both lie down; the robot software stays on, so the next start is quick (pup stop turns it off)
       echo; echo "Ending: Pupper lies down. The robot stays on for a quick restart; pup stop turns it off."
+      [ -n "$other" ] && on_other "$other" "timeout 20 python3 -u robot/drive_agent.py --relax 2>>/tmp/gemini-pupper/drive.log" &
       ros; timeout 20 python3 -u robot/drive_agent.py --relax 2>>/tmp/gemini-pupper/drive.log
+      wait
     }
     trap lie EXIT
     echo; echo "  Open  http://localhost:8020   (Ctrl-C here ends it)"; echo
@@ -29,8 +37,9 @@ case "$what" in
   phones) exec python3 robot/drive_both.py --solo --phones "$@" ;;
   check)  exec python3 robot/preflight.py ;;
   setup)  exec python3 robot/setup_check.py ;;
-  stop)   pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[c]rowd/tilt_agent.py" >/dev/null || break; sleep 1; done
-          exec robot/stop.sh ;;
+  stop)   [ "${1:-}" = two ] && { on_other "${2:-pupper1}" robot/stop.sh & }  # pup stop two: the other Pupper too
+          pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[c]rowd/tilt_agent.py" >/dev/null || break; sleep 1; done
+          robot/stop.sh; wait ;;
   drive)  exec python3 robot/drive_both.py --solo "$@" ;;
   both)   exec python3 robot/drive_both.py "$@" ;;
   stack)  exec robot/start.sh --stack-only ;;
@@ -39,7 +48,7 @@ case "$what" in
   *) cat <<'H'
 pup demo           the whole demo. One page: http://localhost:8020. Ctrl-C: Pupper lies down.
 pup demo two NAME  the same, with a second Pupper (its ssh name)
-pup stop           everything off
+pup stop           everything off (pup stop two: on both)
 
 pup phones         the same page without a robot: nothing moves
 pup check          is the robot OK to use?
