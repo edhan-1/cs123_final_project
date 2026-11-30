@@ -17,12 +17,16 @@ case "$what" in
       echo "Closing the page that was open..."; pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"
       for i in $(seq 1 15); do pgrep -f "[d]rive_both.py|[c]rowd/server.py|[d]rive_agent.py|[t]ilt_agent.py" >/dev/null || break; sleep 1; done
     fi
-    robot/start.sh --stack-only || exit 1
-    grep -q "FAILED" /tmp/gemini-pupper/controllers_ready 2>/dev/null && { echo "Some controllers did not load: pup stop, then pup demo again."; exit 1; }
-    trap 'echo; echo "Ending: Pupper lies down."; robot/stop.sh' EXIT
-    echo; echo "  Open  http://localhost:8020   (Ctrl-C here ends everything)"; echo
-    python3 robot/drive_both.py --solo --demo "$@" ;;
-  phones) exec python3 robot/drive_both.py --solo --demo "$@" ;;
+    who=--solo
+    case "${1:-}" in two) shift; who="--other ${1:-pupper1}"; [ $# -gt 0 ] && shift ;; esac
+    lie() {  # the robot software stays on, so the next start is quick (pup stop turns it off)
+      echo; echo "Ending: Pupper lies down. The robot stays on for a quick restart; pup stop turns it off."
+      ros; timeout 20 python3 -u robot/drive_agent.py --relax 2>>/tmp/gemini-pupper/drive.log
+    }
+    trap lie EXIT
+    echo; echo "  Open  http://localhost:8020   (Ctrl-C here ends it)"; echo
+    python3 robot/drive_both.py $who --demo "$@" ;;
+  phones) exec python3 robot/drive_both.py --solo --phones "$@" ;;
   check)  exec python3 robot/preflight.py ;;
   stop)   pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[c]rowd/tilt_agent.py" >/dev/null || break; sleep 1; done
           exec robot/stop.sh ;;
@@ -32,11 +36,12 @@ case "$what" in
   estop)  ros; exec python3 robot/keyboard_estop.py ;;
   release) ros; exec python3 crowd/tilt_agent.py --release ;;
   *) cat <<'H'
-pup demo      the whole demo. One page: http://localhost:8020. Ctrl-C ends everything.
-pup stop      everything off; Pupper lies down
+pup demo           the whole demo. One page: http://localhost:8020. Ctrl-C: Pupper lies down.
+pup demo two NAME  the same, with a second Pupper (its ssh name)
+pup stop           everything off
 
-pup phones    the same page without the robot: nothing moves
-pup check     is the robot OK to use?
+pup phones         the same page without a robot: nothing moves
+pup check          is the robot OK to use?
 (for building: pup stack, drive, both, estop, release)
 H
   ;;

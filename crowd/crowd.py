@@ -10,7 +10,7 @@ import math
 
 PHONE_MAX_DEG = 40.0  # one phone counts for at most this much, each way (so nobody can shout)
 PUPPER_ROLL_DEG, PUPPER_PITCH_DEG, ROUND = 24.0, 31.0, 1.4  # Pupper tilts as much as the average does, degree for degree, up to this (body_tilt.py's most)
-LEANS = {"small": 0.26, "big": 0.65, "wild": 1.0}  # how much of that (--lean): 8, 20 or 31 degrees forward and back
+LEANS = {"big": 0.65, "wild": 1.0}  # how much of that (--lean): 20 or 31 degrees forward and back
 FORGET_S = 1.5  # a phone not heard for this long is gone (locked, left, lost Wi-Fi)
 MAX_PHONES = 150  # more than this can't join
 MIN_GAP_S = 0.04  # one phone can't speak more often than this

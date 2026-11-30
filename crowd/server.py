@@ -39,7 +39,7 @@ import cv2
 import numpy as np
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from crowd import LEANS, Crowd, Follower  # (move_pupper.py uses LEANS from here)
+from crowd import LEANS, PUPPER_PITCH_DEG as PITCH_DEG, PUPPER_ROLL_DEG as ROLL_DEG, Crowd, Follower  # (move_pupper.py uses some of these)
 from games import GAMES, Average, Game
 
 HERE = Path(__file__).resolve().parent
@@ -58,7 +58,7 @@ SCAN_AGAIN = """<!doctype html><meta charset="utf-8"><meta name="viewport" conte
 class Show:
     """Everything the pages see: the crowd, what Pupper is asked to do, and whether it may."""
 
-    def __init__(self, url: str, agent: asyncio.subprocess.Process | None = None, mirror: bool = False, bark=None, lean: str = "small") -> None:
+    def __init__(self, url: str, agent: asyncio.subprocess.Process | None = None, mirror: bool = False, bark=None, lean: str = "wild") -> None:
         self.word = secrets.token_urlsafe(6)  # in the QR code; new every run
         self.at(url)
         self.crowd, self.follower = Crowd(), Follower(LEANS[lean])
@@ -376,7 +376,7 @@ if __name__ == "__main__":
     ap.add_argument("--self-signed", action="store_true", help="serve https here, with a certificate phones warn about")
     ap.add_argument("--robot", action="store_true", help="let the crowd tilt Pupper (after pressing Go on the screen)")
     ap.add_argument("--bark", action="store_true", help="woof on this computer's speaker, too (Pupper's, when run on the Pi)")
-    ap.add_argument("--lean", choices=LEANS, default="small", help="how far: small (8 degrees forward or back, 6 sideways), big (20, 16) or wild (31, 24)")
+    ap.add_argument("--lean", choices=LEANS, default="wild", help="how far: big (20 degrees forward or back, 16 sideways) or wild (31, 24)")
     ap.add_argument("--mirror", action="store_true", help="the audience faces Pupper's nose")
     ap.add_argument("--port", type=int, default=PUBLIC_PORT)
     ap.add_argument("--screen-port", type=int, default=SCREEN_PORT)

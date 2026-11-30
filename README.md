@@ -525,14 +525,24 @@ python3 crowd/test_crowd.py                         # 120 checks; no robot, no R
 ```
 
 **For the demo, one command:** `pup demo`, then http://localhost:8020. It checks the robot
-(`robot/preflight.py`), starts the stack, and opens one page with only Move Pupper on it: the QR code,
-the average, **Start** (stands Pupper up, then the crowd has it), **Stop** (level), **Lie down**, the
-tilt's size, and a big **E-STOP** (or Backspace). "More moves" brings back the rest. Ctrl-C ends
-everything: level, lie down, stack off. `pup phones` is the same page without the robot; `pup stop` stops
-whatever is running. `pup` works from any folder.
+(`robot/preflight.py`) and opens one page, with the QR code up in about 10 s while the robot starts behind it
+(about 40 s the first time: it loads one policy after another; the robot stays on afterwards, so the next
+start takes a few seconds). Ctrl-C: Pupper levels and lies down. `pup stop` turns everything off. With two
+Puppers, `pup demo two NAME` (the other one's ssh name). `pup phones` is the page without a robot.
 
-The E-STOP (`robot/estop_agent.py`) sends what the gamepad's right stick sends, and takes the stiffness from
-Move Pupper's controllers itself. It comes over the Wi-Fi, so keep a working gamepad at hand when there is one.
+The page has tabs: **Move Pupper**, **Drive and moves**, **Jump rope** and **Hands** (hand control of one or two
+Puppers), and always, at the bottom, Stand up, STOP, Lie down and **E-STOP** (or Backspace; every robot on the
+page). Move Pupper: **Start** stands Pupper up and hands it over, **Stop** levels it. The crowd can:
+
+- **tilt**: degree for degree, up to 31 degrees forward and back and 24 sideways (`--lean big`: 20 and 16).
+- **walk**: the average steers it: forward 0.22 m/s, back 0.15, turning 40 degrees/s at most, for 4 s at a
+  time, then the phones must come back to level. It can't see where it goes: clear the floor.
+- **both**: it tilts, and 80% of a full lean held for 2 s makes it walk that way for a moment, then tilt again. The
+  change takes about 3 s each way (with a stand-in robot), because the walking policy can't tilt.
+
+With two robots the crowd has the first one. The E-STOP (`robot/estop_agent.py`) sends what the gamepad's right
+stick sends, and takes the stiffness from Move Pupper's controllers itself. It comes over the Wi-Fi, so keep a
+working gamepad at hand when there is one.
 
 How it works: Go and Level hand the legs between `drive_agent.py` and `tilt_agent.py`; only one program has them
 at a time (`robot/move_pupper.py`). The rest of this section is about the page on its own (`crowd/server.py`):
@@ -564,8 +574,7 @@ echo "04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281  $HOME/.l
 ```
 
 What keeps it tame: a phone counts for 30 degrees at most, is forgotten after 1.5 s of silence,
-and can only say two numbers; Pupper tilts at most 8 degrees forward or back and 6 sideways (`--lean small`), 20 and 16 (`big`) or 31
-and 24 (`wild`), and never faster than 25 degrees a second; nothing moves before Go; no word from the server for 0.5 s means level.
+and can only say two numbers; Pupper tilts at most 31 degrees forward or back and 24 sideways (`--lean wild`; `big`: 20 and 16), and never faster than 25 degrees a second; nothing moves before Go; no word from the server for 0.5 s means level.
 
 **On the robot (`--robot`): never tried on a real one.** The walking policies can't tilt: their
 `/cmd_pose` input was constant in training, and 10 degrees on it moves the original policy's joints
@@ -573,10 +582,10 @@ by about 1 radian. **Don't publish `/cmd_pose`.** So `tilt_agent.py` plants the 
 angles to three plain position controllers it loads. There is no balance in it. As it leans the body
 also moves back, down and to the low side, so that the legs reach.
 
-The small lean ran on the real Pupper (30 Nov: 73 s, then handed the legs back). **The big and wild leans
-have only been simulated** (MuJoCo; the robot model, the real `tilter.py`, the walking policy's gains, told a
+A small lean (8 degrees) ran on the real Pupper (30 Nov: 73 s, then handed the legs back). **The big and
+wild leans have only been simulated** (MuJoCo; the robot model, the real `tilter.py`, the walking policy's gains, told a
 little further to make up for the motors' sag): they reach 31 and 24 degrees within 1-4 degrees, with no body
-contact and under 1 Nm on a normal robot. Go up one step at a time. Lifting a leg to lean further was tried
+contact and under 1 Nm on a normal robot. Start with gentle tilts. Lifting a leg to lean further was tried
 in simulation and left out: there is no balance here, and the foot came back down on most robots.
 
 It goes limp on the e-stop, a body tilted more than 12 degrees from what it was told (whichever way), a blocked

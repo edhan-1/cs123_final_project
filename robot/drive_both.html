@@ -104,8 +104,12 @@
   .mvbuttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .mvbuttons button { padding: 12px 20px; font-size: 16px; } #mvGo:not(:disabled) { background: var(--ok); color: #fff; border-color: var(--ok); }
   .mvlean { margin-left: auto; color: var(--muted); } .mvlean button { padding: 6px 10px; font-size: 14px; margin-left: 4px; } .mvlean button.on { color: var(--key-on-text); }
   #estop { width: 100%; margin-top: 10px; padding: 16px; font-size: 18px; font-weight: 700; background: var(--stop); color: var(--stop-text); border-color: var(--stop); } #estop:disabled { opacity: .45; }
-  body.demo main { max-width: 1100px; } body.demo:not(.more) .controls, body.demo:not(.more) .hands, body.demo:not(.more) .note, body.demo:not(.more) .doing { display: none; } body.demo #mvOpen { display: none; }
-  body.demo header h1 { visibility: hidden; } body.demo .mvgrid { max-width: 108vh; margin: 0 auto; } body.demo .move h2 { font-size: 40px; } body.demo #mvText { font-size: 26px; } #moreBtn { margin-top: 10px; background: none; color: var(--muted); border: 0; padding: 4px 0; font-size: 13px; text-decoration: underline; }
+  main { padding-bottom: 110px; } body[data-tab="move"] main { max-width: 1100px; } .mvgrid { max-width: 92vh; margin: 14px auto 0; } .move h2 { font-size: 36px; } #mvText { font-size: 24px; margin: 0 0 8px; }
+  .tabs { display: flex; gap: 6px; margin: 16px 0; flex-wrap: wrap; } .tabs button { padding: 12px 18px; font-size: 16px; font-weight: 600; } .tabs button.on { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
+  body:not([data-tab="move"]) .t-move, body:not([data-tab="drive"]) .t-drive { display: none; }
+  body:not([data-tab="rope"]) .t-rope, body:not([data-tab="hands"]) .t-hands { position: absolute; left: -9999px; width: 640px; }  /* not display: none: their cameras keep running */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 16px; background: var(--card); border-top: 1px solid var(--line); z-index: 20; } .bar button { flex: 1; padding: 14px 6px; font-size: 16px; font-weight: 600; }
+  .bar #estop { flex: 2; width: auto; margin: 0; padding: 14px 6px; }
   #mvText { font-size: 18px; font-weight: 600; min-height: 1.4em; margin: 12px 0 8px; } .mvnote { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
   @media (max-width: 520px) { .controls { grid-template-columns: 1fr; justify-items: center; } .actions { width: 100%; } }
 </style>
@@ -113,15 +117,17 @@
 <body>
 <main>
   <header>
-    <h1>Drive both puppers</h1>
+    <h1>Pupper</h1>
     <span id="conn" class="pill">connecting…</span>
   </header>
 
   <section class="robots" id="robots"></section>
 
-  <p class="doing">Sending: <b id="doing">nothing yet</b></p>
+  <nav class="tabs"><button data-tab="move">Move Pupper</button><button data-tab="drive">Drive and moves</button><button data-tab="rope">Jump rope</button><button data-tab="hands">Hands</button></nav>
 
-  <section class="controls">
+  <p class="doing t-drive">Sending: <b id="doing">nothing yet</b></p>
+
+  <section class="controls t-drive">
     <div class="pad">
       <button data-hold="ccw" title="circle counter-clockwise, face to face (Q)">↺</button>
       <button data-hold="up" title="forward (Up arrow)">↑</button>
@@ -148,27 +154,25 @@
     <p id="loopWhy" style="color: var(--muted); font-size: 13px; margin: 8px 0 0; min-height: 1em;"></p>
   </section>
 
-  <section class="move" id="move" hidden>
+  <section class="move t-move" id="move">
     <h2>Move Pupper <span id="mvCount"></span></h2>
-    <div class="mvgrid">
-      <div class="mvqr"><img id="mvQr" alt="QR code to join"><div id="mvOpening"></div></div>
-      <svg class="dish" viewBox="-110 -110 220 220" aria-label="the average tilt"><circle r="100" class="rim"/><circle r="50" class="ring"/><path d="M-100 0H100M0-100V100" class="ring"/><text y="-78">forward</text><text y="90">back</text><text x="-72" y="5">left</text><text x="72" y="5">right</text><circle id="mvDot" r="15" class="avg"/></svg>
-    </div>
     <p id="mvText"></p>
     <div class="mvbuttons">
       <button id="mvGo" disabled>Start</button>
       <button id="mvLevel" disabled>Stop</button>
       <button id="mvLie">Lie down</button>
       <button id="mvOpen">Show the QR code</button>
-      <span class="mvlean">Tilt: <button data-lean="small">small</button><button data-lean="big">big</button><button data-lean="wild">wild</button></span>
+      <span class="mvlean">The crowd can: <button data-style="tilt">tilt</button><button data-style="walk">walk</button><button data-style="both">both</button></span>
     </div>
-    <button id="estop" disabled>E-STOP: drop Pupper now (Backspace)</button>
-    <p class="mvnote">Phones: scan, tap Start, hold it flat, tilt. Pupper tilts to everybody's average. <b>Start</b> stands Pupper up and lets the crowd tilt it; <b>Stop</b> levels it.</p>
-    <button id="moreBtn" hidden>More moves</button>
+    <div class="mvgrid">
+      <div class="mvqr"><img id="mvQr" alt="QR code to join"><div id="mvOpening"></div></div>
+      <svg class="dish" viewBox="-110 -110 220 220" aria-label="the average tilt"><circle r="100" class="rim"/><circle r="50" class="ring"/><path d="M-100 0H100M0-100V100" class="ring"/><text y="-78">forward</text><text y="90">back</text><text x="-72" y="5">left</text><text x="72" y="5">right</text><circle id="mvDot" r="15" class="avg"/></svg>
+    </div>
+    <p class="mvnote">Phones: scan, tap Start, hold it flat, tilt. Pupper tilts to everybody's average. <b>Start</b> stands Pupper up and hands it over; <b>Stop</b> levels it. <b>Walk</b>: the average steers it, slowly, for 4 s at a time (clear the floor: it can't see). <b>Both</b>: it tilts, and a big lean held for 2 s makes it walk that way, then tilt again (each change takes some seconds).</p>
   </section>
 
-  <section class="hands">
-    <details class="fold"><summary><h2>Hand control</h2> (steer both puppers with your hands; closed until needed)</summary>
+  <section class="hands t-hands">
+    <details class="fold" open><summary><h2>Hand control</h2> (steer the puppers with your hands)</summary>
     <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="handsLabel"></div></div>
     <p id="handsDebug"></p>
     <p id="handsPrompt">Turn on the camera to steer both puppers with your hands. Stand them up first (S).</p>
@@ -189,7 +193,7 @@
     </details>
   </section>
 
-  <section class="hands rope">
+  <section class="hands rope t-rope">
     <h2>Jump rope</h2>
     <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="ropeLabel"></div></div>
     <p id="ropeStatus"></p>
@@ -250,12 +254,14 @@
     </details>
   </section>
 
-  <p class="note">Stand up first. Hold an arrow to walk or turn, or Q / E to circle, and both stop when you let go. If this
+  <p class="note t-drive">Stand up first. Hold an arrow to walk or turn, or Q / E to circle, and both stop when you let go. If this
     page closes or loses its connection, both robots stand still. The gamepad's e-stop (right stick) works as always.
     Below 15% battery a robot won't stand up or jump.</p>
-  <p class="note"><b>Hop mode</b> (H): both get into a bent-knee ready stance, and Space makes both do one small,
+  <p class="note t-drive"><b>Hop mode</b> (H): both get into a bent-knee ready stance, and Space makes both do one small,
     fast hop (the hop trick). Walking, turning and hand control are off in hop mode. H again, or S, stands them back up.</p>
 </main>
+
+<footer class="bar"><button data-cmd="stand">Stand up</button><button data-cmd="stop" class="barstop">STOP</button><button data-cmd="lie">Lie down</button><button id="estop" disabled>E-STOP</button></footer>
 
 <script>
 const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", q: "ccw", e: "cw" };
@@ -314,11 +320,10 @@ function render(status) {
   }
   lastStatus = status;
   showMove(status.move);
-  document.body.classList.toggle("demo", Boolean(status.demo));
-  document.getElementById("moreBtn").hidden = !status.demo;
+  if (!document.body.dataset.tab) tab(status.demo ? "move" : "drive");
   const es = document.getElementById("estop");
   es.disabled = status.estop === null || status.estop === undefined || status.estop < 1;
-  es.textContent = es.disabled ? "E-STOP: not ready (is the robot stack running?)" : "E-STOP: drop Pupper now (Backspace)";
+  es.textContent = es.disabled ? "E-STOP: not ready" : "E-STOP (Backspace)";
   if (bambooMode !== Boolean(status.bamboo)) {
     bambooMode = Boolean(status.bamboo);
     if (looping) setLoop(false);
@@ -359,9 +364,8 @@ function setLoop(on, why = "") {
 let mvLink = null, moveBusy = false;
 function showMove(m) {  // Move Pupper: drive_both.py --solo
   const $ = (id) => document.getElementById(id);
-  $("move").hidden = !m;
   if (!m) return;
-  moveBusy = ["standing", "taking", "live", "giving"].includes(m.phase);
+  moveBusy = ["standing", "taking", "live", "walking", "giving"].includes(m.phase);
   if (moveBusy && looping) setLoop(false);
   const link = m.link || "";
   if (link !== mvLink) { mvLink = link; if (link) $("mvQr").src = "/qr.png?" + encodeURIComponent(link); else $("mvQr").removeAttribute("src"); }
@@ -369,13 +373,13 @@ function showMove(m) {  // Move Pupper: drive_both.py --solo
   $("mvCount").textContent = m.phase === "closed" ? "" : `${m.n || 0} ${m.n === 1 ? "phone" : "phones"}`;
   const r = m.roll || 0, p = m.pitch || 0, k = Math.min(1, 40 / (Math.hypot(r, p) || 1));
   $("mvDot").style.transform = `translate(${r * k * 100 / 40}px, ${-p * k * 100 / 40}px)`;
-  const words = { closed: "Show the QR code to begin.", open: "Ready. Press Start.", standing: "Standing up…", taking: "Handing the legs to the crowd…", live: "The crowd has Pupper.", giving: "Going level…" };
+  const words = { closed: "Show the QR code to begin.", open: "Ready. Press Start.", standing: "Standing up…", taking: "Handing the legs to the crowd…", live: "The crowd has Pupper.", walking: m.spent ? "Hold your phones level to walk again." : "The crowd walks Pupper.", giving: "Going level…" };
   $("mvText").textContent = m.why || words[m.phase];
   $("mvOpen").textContent = m.phase === "closed" ? "Show the QR code" : "Close";
   $("mvOpen").disabled = moveBusy;
-  $("mvGo").disabled = m.phase !== "open" || bambooMode || hopMode || ropeMode || /NOT CONNECTED|connecting|FALLEN/.test(lastStatus?.robots[0]?.state || "");
-  $("mvLevel").disabled = !["standing", "live"].includes(m.phase);
-  for (const b of document.querySelectorAll("[data-lean]")) { b.classList.toggle("on", b.dataset.lean === m.lean); b.disabled = moveBusy; }
+  $("mvGo").disabled = m.phase !== "open" || bambooMode || hopMode || ropeMode || /NOT CONNECTED|connecting|FALLEN|no robot/.test(lastStatus?.robots[0]?.state || "");
+  $("mvLevel").disabled = !["standing", "live", "walking"].includes(m.phase);
+  for (const b of document.querySelectorAll("[data-style]")) { b.classList.toggle("on", b.dataset.style === m.style); b.disabled = moveBusy; }
 }
 
 function loopStep(status) {
@@ -566,8 +570,9 @@ document.querySelectorAll("[data-hold]").forEach((b) => {
 document.getElementById("mvOpen").addEventListener("click", () => send({ cmd: lastStatus?.move?.phase === "closed" ? "move_open" : "move_close" }));
 document.getElementById("mvGo").addEventListener("click", () => { releaseAll(); send({ cmd: "move_start" }); });
 document.getElementById("mvLie").addEventListener("click", () => command("lie"));
-document.getElementById("moreBtn").addEventListener("click", () => { document.body.classList.toggle("more"); document.getElementById("moreBtn").textContent = document.body.classList.contains("more") ? "Fewer" : "More moves"; });
-for (const b of document.querySelectorAll("[data-lean]")) b.addEventListener("click", () => send({ cmd: "move_lean", lean: b.dataset.lean }));
+for (const b of document.querySelectorAll("[data-style]")) b.addEventListener("click", () => send({ cmd: "move_style", style: b.dataset.style }));
+function tab(name) { document.body.dataset.tab = name; for (const b of document.querySelectorAll(".tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name); }
+for (const b of document.querySelectorAll(".tabs [data-tab]")) b.addEventListener("click", () => tab(b.dataset.tab));
 const estop = () => { releaseAll(); send({ cmd: "estop" }); };
 document.getElementById("estop").addEventListener("click", estop);
 addEventListener("keydown", (e) => { if (e.key === "Backspace" && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); estop(); } });

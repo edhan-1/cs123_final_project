@@ -252,6 +252,12 @@ def run(agent: Agent) -> int:
     if any(agent.controllers().get(c) == "active" for c in FORWARD):
         say("no the position controllers already hold the legs: python3 crowd/tilt_agent.py --release")
         return 1
+    end = time.monotonic() + 8.0
+    while min(agent.q_at, agent.imu_at) < time.monotonic() - 0.1:  # just started: not listening to the robot yet
+        if time.monotonic() > end:
+            say("no word from the joints or the IMU: is the robot stack all right?")
+            return 1
+        time.sleep(0.05)
     say("ok ready: press Go")
 
     ended = threading.Event()

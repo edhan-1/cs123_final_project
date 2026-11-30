@@ -65,7 +65,7 @@ f = cr.Follower()
 for i in range(100):
     now = f.step(i * 0.05, 9, 0)
 check("it settles on the average, degree for degree", abs(now[0] - 9) < 0.01 and now[1] == 0, now)
-f = cr.Follower(cr.LEANS["small"])
+f = cr.Follower(0.26)
 for i in range(200):
     now = f.step(i * 0.05, 30, 30)
 check("a small lean is small, and both at once is no more than one", bt.size(*now) <= 0.26 + 1e-9 and 0.25 < bt.size(*now), now)
