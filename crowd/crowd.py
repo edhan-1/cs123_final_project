@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import math
 
-PHONE_MAX_DEG = 30.0  # one phone counts for at most this much, each way (so nobody can shout)
-PUPPER_ROLL_DEG, PUPPER_PITCH_DEG = 14.0, 20.0  # Pupper tilts as much as the average does, degree for degree, up to this (body_tilt.py's most)
-LEANS = {"small": 0.4, "big": 1.0}  # how much of that (server.py --lean)
+PHONE_MAX_DEG = 40.0  # one phone counts for at most this much, each way (so nobody can shout)
+PUPPER_ROLL_DEG, PUPPER_PITCH_DEG, ROUND = 24.0, 31.0, 1.4  # Pupper tilts as much as the average does, degree for degree, up to this (body_tilt.py's most)
+LEANS = {"small": 0.26, "big": 0.65, "wild": 1.0}  # how much of that (--lean): 8, 20 or 31 degrees forward and back
 FORGET_S = 1.5  # a phone not heard for this long is gone (locked, left, lost Wi-Fi)
 MAX_PHONES = 150  # more than this can't join
 MIN_GAP_S = 0.04  # one phone can't speak more often than this
 SMOOTH_S = 0.35  # how slowly Pupper follows the average (the time constant)
-SLEW_DEG_S = 15.0  # and never faster than this
+SLEW_DEG_S = 25.0  # and never faster than this
 
 
 BREEDS = ("Corgi", "Beagle", "Husky", "Poodle", "Pug", "Boxer", "Collie", "Dachshund", "Akita", "Whippet", "Dalmatian", "Shiba",
@@ -83,7 +83,7 @@ class Follower:
         dt = 0.0 if self.at is None else min(0.2, max(0.0, now - self.at))
         self.at = now
         follow, most = 1 - math.exp(-dt / SMOOTH_S), SLEW_DEG_S * dt
-        size = math.hypot(roll / PUPPER_ROLL_DEG, pitch / PUPPER_PITCH_DEG)  # of the biggest lean; both at once count
+        size = (abs(roll / PUPPER_ROLL_DEG) ** ROUND + abs(pitch / PUPPER_PITCH_DEG) ** ROUND) ** (1 / ROUND)  # of the biggest lean; both at once count
         k = min(1.0, self.share / size) if size else 1.0  # past the limit: the same way, but no further
         goal = (roll * k, pitch * k)
         self.roll += clamp((goal[0] - self.roll) * follow, most)

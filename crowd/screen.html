@@ -17,11 +17,8 @@
   .steps { display: flex; gap: 8px 22px; flex-wrap: wrap; margin: 14px 0 0; padding-left: 1.2em; font-weight: 600; } .steps li { margin-left: .6em; }
   .link { font: 14px ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; margin-top: 10px; }
   .big { font-size: clamp(40px, 5vw, 76px); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
-  .scene { height: 30vh; perspective: 900px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 18px; background: var(--card); margin: 12px 0; overflow: hidden; }
-  #dog { position: relative; width: 130px; height: 200px; transform-style: preserve-3d; }
-  #dog div { position: absolute; border-radius: 14px; }
-  .body { inset: 20px 22px; background: var(--all); } .nose { left: 43px; top: 4px; width: 44px; height: 28px; background: var(--text); }
-  .leg { width: 24px; height: 42px; background: var(--muted); } .fl { left: 0; top: 30px; } .fr { right: 0; top: 30px; } .bl { left: 0; bottom: 26px; } .br { right: 0; bottom: 26px; }
+  .scene { margin: 12px 0; } .dish { width: min(100%, 46vh); display: block; margin: 0 auto; } .dish .rim { fill: var(--card); stroke: var(--line); stroke-width: 2; }
+  .dish .ring { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; } .dish text { font: 600 12px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; } .dish .avg { fill: var(--all); transition: transform .1s linear; }
   #text { text-wrap: balance; font-size: clamp(22px, 2.6vw, 38px); line-height: 1.2; min-height: 2.4em; margin: 10px 0 0; font-weight: 600; }
   .bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: var(--go); }
   .mode { background: var(--card); color: var(--text); border: 2px solid var(--line); padding: 10px 18px; } .mode.on { border-color: var(--all); }
@@ -45,7 +42,7 @@
   <p id="text"></p>
   <div class="bar"><i id="bar"></i></div>
   <ul id="scores"></ul>
-  <div class="scene"><div id="dog"><div class="leg fl"></div><div class="leg fr"></div><div class="leg bl"></div><div class="leg br"></div><div class="body"></div><div class="nose"></div></div></div>
+  <div class="scene"><svg class="dish" viewBox="-110 -110 220 220" aria-label="the average tilt"><circle r="100" class="rim"/><circle r="50" class="ring"/><path d="M-100 0H100M0-100V100" class="ring"/><text y="-78">forward</text><text y="90">back</text><text x="-72" y="5">left</text><text x="72" y="5">right</text><circle id="dot" r="15" class="avg"/></svg></div>
   <p class="num" id="nums" style="margin:0 0 10px"></p>
   <div class="row"><button id="go">Go</button><button id="level">Level</button><button id="relax">Relax motors</button></div>
   <p id="robot"></p>
@@ -72,7 +69,8 @@ async function look() {
     $("nums").style.visibility = s.live && s.mode === "copycat" ? "hidden" : "visible";  // it would tell them the answer in numbers
     $("nums").textContent = `Average: ${word(s.roll, "right", "left")}, ${word(s.pitch, "forward", "back")}. Pupper: ${word(s.out[0], "right", "left")}, ${word(s.out[1], "nose down", "nose up")}.`;
     $("robot").textContent = `${s.live ? "LIVE" : "Level"} · ${s.robot}`;
-    $("dog").style.transform = `rotateX(${50 - 2 * s.out[1]}deg) rotateY(${2 * s.out[0]}deg)`;  // drawn twice as big as it is
+    const k = Math.min(1, 40 / (Math.hypot(s.roll, s.pitch) || 1));
+    $("dot").style.transform = `translate(${s.roll * k * 100 / 40}px, ${-s.pitch * k * 100 / 40}px)`;
   } catch { $("robot").textContent = "The server is gone."; }
   setTimeout(look, 100);
 }

@@ -42,7 +42,7 @@ check("nobody: level", c.average(0.0) == (0, 0.0, 0.0))
 c.heard(0.0, "a", 30, 0), c.heard(0.0, "b", -10, 20)
 check("two phones: their average", c.average(0.1) == (2, 10.0, 10.0), c.average(0.1))
 c.heard(0.2, "a", 5000, 0)
-check("one phone counts for PHONE_MAX_DEG at most", c.average(0.2)[1] == 10.0, c.average(0.2))
+check("one phone counts for PHONE_MAX_DEG at most", c.average(0.2)[1] == 15.0, c.average(0.2))
 check("not a number doesn't count", not c.heard(0.3, "c", math.nan, 0) and not c.heard(0.3, "c", math.inf, 0) and len(c.phones) == 2)
 check("too often doesn't count", not c.heard(0.21, "a", 0, 0))
 check("a phone gone quiet is forgotten", c.average(0.2 + cr.FORGET_S - 0.01)[0] == 1 and c.average(0.2 + cr.FORGET_S + 0.01)[0] == 0)
@@ -68,7 +68,7 @@ check("it settles on the average, degree for degree", abs(now[0] - 9) < 0.01 and
 f = cr.Follower(cr.LEANS["small"])
 for i in range(200):
     now = f.step(i * 0.05, 30, 30)
-check("a small lean is small, and both at once is no more than one", bt.size(*now) <= 0.4 + 1e-9 and 0.39 < bt.size(*now), now)
+check("a small lean is small, and both at once is no more than one", bt.size(*now) <= 0.26 + 1e-9 and 0.25 < bt.size(*now), now)
 
 # ------------------------------------------------------------ the geometry
 xml = Path.home() / "pupperv3-monorepo/ros2_ws/src/pupper_v3_description/description/mujoco_xml/pupper_v3_complete.mjx.position.xml"
@@ -89,7 +89,8 @@ check("level is the standing pose", np.abs(bt.joints(0, 0) - bt.STAND).max() < 1
 worst = 0.0
 for a in np.linspace(0, 2 * np.pi, 36, endpoint=False):
     for s in (0.3, 0.7, 1.0):
-        r, p = s * bt.MAX_ROLL * math.sin(a), s * bt.MAX_PITCH * math.cos(a)
+        r, p = bt.MAX_ROLL * math.sin(a), bt.MAX_PITCH * math.cos(a)
+        r, p = (x * s / bt.size(r, p) for x in (r, p))
         q, turn = bt.joints(r, p), bt.body(r, p)
         for i, leg in enumerate(bt.LEGS):
             worst = max(worst, np.abs(turn @ bt.foot(leg, q[3 * i:3 * i + 3]) + bt.shift(r, p) - bt.STAND_FEET[leg]).max())
@@ -97,13 +98,14 @@ check("every foot stays where it is, at every lean (1 mm)", worst < 1e-3, worst)
 q, worst = bt.STAND, 0.0
 for k in range(0, 3601):  # round and round, 0.1 of a turn's degree at a time, as the robot will: no jumps
     a = math.radians(k / 10 * 3)
-    new = bt.joints(bt.MAX_ROLL * math.sin(a) * min(1, k / 400), bt.MAX_PITCH * math.cos(a) * min(1, k / 400), start=q)
+    r, p = bt.MAX_ROLL * math.sin(a), bt.MAX_PITCH * math.cos(a)
+    new = bt.joints(*(x * min(1, k / 400) / bt.size(r, p) for x in (r, p)), start=q)
     worst, q = max(worst, np.abs(new - q).max()), new
 check("no joint ever jumps", worst < 0.03, worst)
 right = bt.body(8, 0) @ np.array([0, -0.1, 0])
 nose = bt.body(0, 8) @ np.array([0.1, 0, 0])
 check("roll + is right side down, pitch + is nose down", right[2] < 0 and nose[2] < 0, (right, nose))
-for bad in ((15, 0), (0, -21), (12, 16), (math.nan, 0)):
+for bad in ((25, 0), (0, -32), (20, 25), (math.nan, 0)):
     try:
         bt.joints(*bad)
         check(f"{bad} is refused", False)
@@ -111,10 +113,11 @@ for bad in ((15, 0), (0, -21), (12, 16), (math.nan, 0)):
         check(f"{bad} is refused", True)
 
 # standing still at the tilts' edge: is the weight inside the feet, and are the torques small? (no dynamics)
-MASS, COM = 1.506 + 4 * 0.416, np.array([0.025, 0, 0.015]) * 1.506 / (1.506 + 4 * 0.416)
+MASS, COM = bt.MASS, bt.COM
 margin, torque, sag = 9.0, 0.0, 0.0
 for a in np.linspace(0, 2 * np.pi, 24, endpoint=False):
     r, p = bt.MAX_ROLL * math.cos(a), bt.MAX_PITCH * math.sin(a)
+    r, p = (x / bt.size(r, p) for x in (r, p))
     q, turn = bt.joints(r, p), bt.body(r, p)
     feet = np.array([turn @ bt.foot(leg, q[3 * i:3 * i + 3]) + bt.shift(r, p) for i, leg in enumerate(bt.LEGS)])
     com = turn @ COM + bt.shift(r, p)
@@ -128,6 +131,10 @@ for a in np.linspace(0, 2 * np.pi, 24, endpoint=False):
         tau = bt.jacobian(leg, q[3 * i:3 * i + 3]).T @ (turn.T @ np.array([0, 0, -load[i]]))
         torque, sag = max(torque, np.abs(tau).max()), max(sag, np.abs(tau).max() / tl.KP)
 check(f"the biggest lean, any way: the weight is {100 * margin:.1f} cm inside the feet", margin > 0.03, margin)
+up = bt.holding(bt.STAND, 0, 0)
+force = sum(np.linalg.solve(bt.jacobian(leg, bt.STAND[3 * i:3 * i + 3]).T, -up[3 * i:3 * i + 3]) for i, leg in enumerate(bt.LEGS))
+check("the holding torques hold up exactly the weight", np.abs(force - np.array([0, 0, bt.MASS * 9.81])).max() < 1e-6, force)
+check("crowd.py and body_tilt.py agree on the biggest lean", (cr.PUPPER_ROLL_DEG, cr.PUPPER_PITCH_DEG, cr.ROUND) == (bt.MAX_ROLL, bt.MAX_PITCH, bt.ROUND) and max(cr.LEANS.values()) == 1.0)
 check(f"standing torques at most {torque:.2f} Nm (the motors: 3), so joints sag at most {math.degrees(sag):.0f} degrees", torque < 1.5, torque)
 
 
@@ -149,8 +156,8 @@ class Legs:
                 self.imu_at = self.t
             if goal:
                 self.tilter.aim(self.t, *goal)
-            tilted = self.tilter.leaning() + 1.0 if self.tilted is None else self.tilted  # the body follows, a degree off
-            out = self.tilter.tick(self.t, self.q, self.joints_at, tilted, self.imu_at)
+            lean = [x + 0.7 for x in self.tilter.tilt] if self.tilted is None else self.tilted  # the body follows, a degree off
+            out = self.tilter.tick(self.t, self.q, self.joints_at, bt.body(*lean)[2], self.imu_at)
             if out:
                 q, kp, kd = out
                 self.log.append((self.t, q.copy(), kp, kd))
@@ -165,9 +172,9 @@ legs.run(1.0, (8, 0))
 check("off: it sends nothing", not legs.log)
 legs.tilter.start(legs.t, legs.q.copy())
 legs.run(2.0, (0, 0))
-check("it rises to level and follows", legs.tilter.phase == "following" and np.abs(legs.log[-1][1] - bt.STAND).max() < 1e-6, legs.tilter.phase)
+check("it rises to level and follows", legs.tilter.phase == "following" and np.abs(legs.log[-1][1] - tl.Tilter.told_for(bt.STAND, 0, 0)).max() < 1e-6, legs.tilter.phase)
 legs.run(2.0, (6, -3))
-check("it goes where the crowd says", np.abs(legs.log[-1][1] - bt.joints(6, -3)).max() < 1e-3)
+check("it goes where the crowd says", np.abs(legs.log[-1][1] - tl.Tilter.told_for(bt.joints(6, -3), 6, -3)).max() < 1e-3)
 legs.run(2.0, (300, 0))
 check("never more than the biggest lean, whoever asks", abs(legs.tilter.tilt[0] - bt.MAX_ROLL) < 1e-6 and legs.tilter.phase == "following", legs.tilter.tilt)
 legs.tilter.aim(legs.t, math.nan, 0)
@@ -181,11 +188,25 @@ check("no word from the server: level", max(map(abs, legs.tilter.tilt)) < 1e-9 a
 legs.run(1.0, (8, 0))
 legs.tilter.level(legs.t)
 legs.run(tl.LEVEL_S + 0.2, (8, 0))
-check("level: smoothly back to the standing pose, then done", legs.tilter.done(legs.t) == "level" and np.abs(legs.log[-1][1] - bt.STAND).max() < 1e-3)
+check("level: smoothly back to the standing pose, then done", legs.tilter.done(legs.t) == "level" and np.abs(legs.log[-1][1] - tl.Tilter.told_for(bt.STAND, 0, 0)).max() < 1e-3)
+
+legs = Legs()
+legs.tilter.start(legs.t, legs.q.copy())
+legs.run(2.0, (0, 0))
+legs.tilted = (-6.5, 0.0)
+legs.run(1.0, (6.5, 0))
+check("leaning as much as told, but the WRONG way: limp", legs.tilter.phase == "limp" and "from what it was told" in legs.tilter.why, (legs.tilter.phase, legs.tilter.why))
+
+legs, rng = Legs(), random.Random(9)
+legs.tilter.start(legs.t, legs.q.copy())
+legs.run(2.0, (0, 0))
+for k in range(60):  # from edge to edge, as fast as it goes: it never leaves what the legs can do
+    legs.run(rng.uniform(0.1, 1.4), (rng.uniform(-60, 60), rng.uniform(-60, 60)))
+check("thrown from edge to edge, it never goes limp by itself", legs.tilter.phase == "following", legs.tilter.why)
 
 for what, word, break_it in (
         ("no joints", "joints", lambda x: setattr(x, "joints_ok", False)), ("no IMU", "IMU", lambda x: setattr(x, "imu_ok", False)),
-        ("fallen", "tilted", lambda x: setattr(x, "tilted", 40.0)), ("held level while told to lean", "tilted", lambda x: setattr(x, "tilted", 13.0)), ("a tilt that is not a number", "tilted", lambda x: setattr(x, "tilted", math.nan)),
+        ("fallen", "tilt", lambda x: setattr(x, "tilted", (40.0, 0.0))), ("leaning 13 degrees when told 0", "tilt", lambda x: setattr(x, "tilted", (0.0, 13.0))), ("a tilt that is not a number", "not a number", lambda x: setattr(x, "tilted", (math.nan, 0.0))),
         ("a blocked joint", "leg_front_l_2", lambda x: setattr(x, "stuck", 1.2))):
     legs = Legs()
     legs.tilter.start(legs.t, legs.q.copy())

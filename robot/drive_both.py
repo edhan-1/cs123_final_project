@@ -27,6 +27,7 @@ The page (drive_both.html):
                     timing: a 2 s countdown, then the webcam times the hops (rope_cam.js, rope.js)
     T               what marks the wrist in jump rope mode: blue tape on it (tape.js) or the body
     B               jump rope timing: beat or follow
+    (Move Pupper, with --solo: the crowd's phones tilt Pupper; its panel has the QR code, Go and Level)
     x or Esc        stop        l   lie down
 It shows each robot's state, its battery, and the last thing it said.
 Its "Hand control" panel steers both with gestures in front of the laptop's webcam
@@ -51,11 +52,15 @@ import json
 import math
 import re
 import secrets
+import signal
 import socket
 import time
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+
+from move_pupper import MovePupper, crowd_server
+from crowd import LEANS  # noqa: E402  (crowd/crowd.py: move_pupper.py put it on the path)
 
 PORT = 8020  # localhost only: nobody else on the Wi-Fi can drive the robots
 # The Apple Watch (jump rope mode, "Track: watch"): its iPhone app sends the wrist's
@@ -185,6 +190,7 @@ class Controller:
         self.jumped_at = -JUMP_GAP_S
         self.hopped_at = -HOP_GAP_S
         self.pages: set[web.WebSocketResponse] = set()
+        self.move = None  # Move Pupper (move_pupper.py), with --solo
         self.bamboo_lock = False
         self.bamboo_armed = False
         self.bamboo_exit_at = None
@@ -203,6 +209,8 @@ class Controller:
             self.held = self.limit(msg["hold"] if msg["hold"] in MOVES else "none", msg.get("source"), now)
             self.held_at = now
         cmd = msg.get("cmd")
+        if self.move and self.move_pupper(cmd):
+            return
         if cmd == "bamboo_on":
             if (len(self.agents) == 1 and not self.bamboo_lock
                     and self.agents[0].state.startswith("standing, ready to walk")
@@ -247,6 +255,22 @@ class Controller:
                 self.held = "none"  # stop, lie and jump all start from standing still
             self.send_all(JUMP_TURNS.get(cmd, cmd))
 
+    def move_pupper(self, cmd: str | None) -> bool:
+        """Move Pupper's commands. True: nothing else may happen (it was one, or the crowd has the legs)."""
+        if cmd in ("move_open", "move_close"):
+            asyncio.create_task(self.move.open() if cmd == "move_open" else self.move.close())
+        elif cmd == "move_go":
+            if not self.bamboo_lock and self.held == "none":
+                self.move.go()
+        elif cmd in ("move_level", "stop") and (cmd == "move_level" or self.move.busy()):
+            self.move.level()
+        elif cmd == "lie" and self.move.busy():
+            self.move.limp()
+        elif not self.move.busy():
+            return False
+        self.held = "none"
+        return True
+
     def limit(self, hold: str, source: str | None, now: float) -> str:
         """The key to obey: walking by hand stops after HANDS_WALK_MAX_S, until the hands rest."""
         if hold == "none":
@@ -260,6 +284,8 @@ class Controller:
         return hold
 
     def doing(self) -> tuple[float, float, float, str]:
+        if self.move and self.move.busy():
+            return 0.0, 0.0, 0.0, "Move Pupper: the crowd has it"
         if self.bamboo_lock:
             return 0.0, 0.0, 0.0, "bamboo mode: manual hops only"
         if self.held in MOVES and time.monotonic() - self.held_at < DEADMAN_S:
@@ -286,7 +312,10 @@ class Controller:
                 self.bamboo_exit_at = None
                 self.held = "none"
             status = json.dumps({"doing": self.doing()[3], "robots": [a.as_dict() for a in self.agents],
-                                 "bamboo": self.bamboo_lock, "bamboo_armed": self.bamboo_armed, "bamboo_solo": len(self.agents) == 1})
+                                 "bamboo": self.bamboo_lock, "bamboo_armed": self.bamboo_armed, "bamboo_solo": len(self.agents) == 1,
+                                 "move": self.move.as_dict() if self.move else None})
+            if self.move and self.pages:
+                self.move.page_at = time.monotonic()
             for ws in list(self.pages):
                 try:
                     await ws.send_str(status)
@@ -321,6 +350,13 @@ def save_rope_log(log: dict) -> None:
 
 async def page(_request: web.Request) -> web.FileResponse:
     return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
+
+
+async def qr_code(request: web.Request) -> web.Response:
+    move = request.app["controller"].move
+    if not (move and move.show and move.show.link):
+        raise web.HTTPNotFound()
+    return web.Response(body=crowd_server.qr_png(move.show.link), content_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 async def script(request: web.Request) -> web.FileResponse:
@@ -416,9 +452,12 @@ async def main(args: argparse.Namespace) -> None:
     for a in agents:
         await a.start()
     ctl = Controller(agents)
+    if args.solo:
+        ctl.move = MovePupper(agents[0], args.lean, args.mirror)
     app = web.Application()
     app["controller"] = ctl
     app.router.add_get("/", page)
+    app.router.add_get("/qr.png", qr_code)
     app.router.add_get("/ws", socket_handler)
     for name in SCRIPTS:
         app.router.add_get(f"/{{name:{name.replace('.', '[.]')}}}", script)
@@ -438,8 +477,13 @@ async def main(args: argparse.Namespace) -> None:
           f" (VS Code: Ports tab; ssh: -L {args.port}:localhost:{args.port}). Ctrl-C to quit.", flush=True)
     tasks = [asyncio.create_task(ctl.send_speeds()), asyncio.create_task(ctl.show_status())]
     try:
-        await asyncio.Event().wait()  # until Ctrl-C
+        ended = asyncio.Event()  # Ctrl-C, robot/stop.sh, or the terminal closing: never leave Move Pupper's tunnel open
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            asyncio.get_running_loop().add_signal_handler(s, ended.set)
+        await ended.wait()
     finally:  # both stand still, then the agents end
+        if ctl.move:
+            await ctl.move.close()
         for t in tasks:
             t.cancel()
         await asyncio.gather(*(a.close() for a in agents))
@@ -453,6 +497,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Drive this Pupper and another one at once from a browser.")
     parser.add_argument("--other", default="pupper1", help="the other robot's ssh name (default: pupper1)")
     parser.add_argument("--solo", action="store_true", help="drive only this robot")
+    parser.add_argument("--lean", choices=LEANS, default="small", help="Move Pupper: how far it tilts")
+    parser.add_argument("--mirror", action="store_true", help="Move Pupper: the audience faces Pupper's nose")
     parser.add_argument("--port", type=int, default=PORT, help=f"the page's port (default {PORT})")
     try:
         asyncio.run(main(parser.parse_args()))

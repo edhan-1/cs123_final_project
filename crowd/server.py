@@ -152,6 +152,12 @@ def public_app(show: Show) -> web.Application:
     return app
 
 
+def qr_png(link: str) -> bytes:
+    code = cv2.QRCodeEncoder.create().encode(link)
+    code = cv2.copyMakeBorder(code, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
+    return cv2.imencode(".png", cv2.resize(code, None, fx=12, fy=12, interpolation=cv2.INTER_NEAREST))[1].tobytes()
+
+
 # ------------------------------------------------------------ the operator's side (this computer only)
 def screen_app(show: Show) -> web.Application:
     app = web.Application()
@@ -162,10 +168,7 @@ def screen_app(show: Show) -> web.Application:
     async def qr(_r: web.Request) -> web.Response:
         if not show.link:
             raise web.HTTPNotFound()
-        code = cv2.QRCodeEncoder.create().encode(show.link)
-        code = cv2.copyMakeBorder(code, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
-        code = cv2.resize(code, None, fx=12, fy=12, interpolation=cv2.INTER_NEAREST)
-        return web.Response(body=cv2.imencode(".png", code)[1].tobytes(), content_type="image/png", headers=NO_CACHE)
+        return web.Response(body=qr_png(show.link), content_type="image/png", headers=NO_CACHE)
 
     async def state(_r: web.Request) -> web.Response:
         return web.json_response(show.state(), headers=NO_CACHE)
@@ -373,7 +376,7 @@ if __name__ == "__main__":
     ap.add_argument("--self-signed", action="store_true", help="serve https here, with a certificate phones warn about")
     ap.add_argument("--robot", action="store_true", help="let the crowd tilt Pupper (after pressing Go on the screen)")
     ap.add_argument("--bark", action="store_true", help="woof on this computer's speaker, too (Pupper's, when run on the Pi)")
-    ap.add_argument("--lean", choices=LEANS, default="small", help="how far: small (8 degrees forward or back, 6 sideways) or big (20, 14)")
+    ap.add_argument("--lean", choices=LEANS, default="small", help="how far: small (8 degrees forward or back, 6 sideways), big (20, 16) or wild (31, 24)")
     ap.add_argument("--mirror", action="store_true", help="the audience faces Pupper's nose")
     ap.add_argument("--port", type=int, default=PUBLIC_PORT)
     ap.add_argument("--screen-port", type=int, default=SCREEN_PORT)

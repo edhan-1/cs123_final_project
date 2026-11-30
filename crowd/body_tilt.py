@@ -8,10 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-MAX_ROLL, MAX_PITCH = 14.0, 20.0  # degrees; more than this (an ellipse: both at once count) is refused, whoever asks
-# As it leans, the body also moves, so that the legs reach: back, crouching, and sideways to the low
-# side. Metres at a full lean (found by search, checked in MuJoCo; without it 14 and 20 can't be reached).
-BACK, SIDE, DOWN = 0.02, 0.02, 0.03
+MAX_ROLL, MAX_PITCH, ROUND = 24.0, 31.0, 1.4  # degrees; more than this (both at once count: size) is refused, whoever asks
 LEGS = ("front_r", "front_l", "back_r", "back_l")
 JOINTS = [f"leg_{leg}_{i}" for leg in LEGS for i in (1, 2, 3)]
 # the walking policy's standing pose and the joints' limits (default_policy.json), radians
@@ -71,14 +68,32 @@ def jacobian(leg: str, q) -> np.ndarray:
 
 
 def size(roll_deg: float, pitch_deg: float) -> float:
-    """How much of the biggest lean this is: 1 is all of it."""
-    return float(np.hypot(roll_deg / MAX_ROLL, pitch_deg / MAX_PITCH))
+    """How much of the biggest lean this is: 1 is all of it. (ROUND: diagonal leans reach a little less.)"""
+    return float((abs(roll_deg / MAX_ROLL) ** ROUND + abs(pitch_deg / MAX_PITCH) ** ROUND) ** (1 / ROUND))
 
 
 def shift(roll_deg: float, pitch_deg: float) -> np.ndarray:
-    """Where the body goes as it leans (from the standing place, metres)."""
-    s = size(roll_deg, pitch_deg)
-    return np.array([-BACK * s, -SIDE * roll_deg / MAX_ROLL, -DOWN * s])
+    """Where the body goes as it leans (from the standing place, metres), so that the legs reach: back, down,
+    and to the low side. Fitted by search to keep the joints, the knees, the body and the weight furthest
+    from trouble at every lean; checked in MuJoCo."""
+    s, r, p = size(roll_deg, pitch_deg), roll_deg / MAX_ROLL, pitch_deg / MAX_PITCH
+    return np.array([-0.0143 * s - 0.0027 * p, r * (-0.0274 + 0.0147 * p * p), -0.0086 * s - 0.0140 * s * s])
+
+
+# the weight the legs hold (the robot model's): the body's and the legs', and where it is in the body
+MASS = 1.506 + 4 * 0.416
+COM = np.array([0.025, 0.0, 0.015]) * 1.506 / MASS
+
+
+def holding(q: np.ndarray, roll_deg: float, pitch_deg: float) -> np.ndarray:
+    """The 12 torques (Nm) that hold the body up in this pose, four feet on a level floor. A motor with
+    stiffness k sags by torque / k, so it must be told that much more."""
+    turn, move = body(roll_deg, pitch_deg), shift(roll_deg, pitch_deg)
+    com = turn @ COM + move
+    feet = np.array([STAND_FEET[leg] for leg in LEGS])
+    load = np.linalg.lstsq(np.vstack([np.ones(4), feet[:, 0], feet[:, 1]]), MASS * 9.81 * np.array([1.0, com[0], com[1]]), rcond=None)[0]
+    up = turn.T @ np.array([0.0, 0.0, 1.0])
+    return np.concatenate([-jacobian(leg, q[3 * i:3 * i + 3]).T @ (up * max(0.0, load[i])) for i, leg in enumerate(LEGS)])
 
 
 STAND_FEET = {leg: foot(leg, STAND[3 * i:3 * i + 3]) for i, leg in enumerate(LEGS)}

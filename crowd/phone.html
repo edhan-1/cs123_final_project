@@ -54,7 +54,7 @@
 <div id="bigwoof" aria-hidden="true">WOOF</div>
 <script src="WORD/woof.js"></script>
 <script>
-const MAX = 30;
+const MAX = 40;
 const $ = (id) => document.getElementById(id);
 const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 let woofs = null;  // how many woofs this phone has heard about

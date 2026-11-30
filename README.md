@@ -521,11 +521,14 @@ People scan a QR code and tilt their phones, and Pupper's body tilts to the aver
 python3 crowd/server.py --tunnel                    # for demos: a real https address, no warnings; nothing moves
 python3 crowd/server.py --tunnel --robot --bark     # the same, and Pupper moves and woofs
 python3 crowd/server.py --self-signed               # no internet: phones on the same Wi-Fi, after a warning
-python3 crowd/test_crowd.py                         # 116 checks; no robot, no ROS
+python3 crowd/test_crowd.py                         # 120 checks; no robot, no ROS
 ```
 
-Or use `pup`, which works from any folder (`pup` alone lists everything): `pup phones` for the phones and
-the screen only, and `pup stack`, `pup estop`, `pup drive`, `pup game` in a terminal each for the robot.
+**On the big page** (`drive_both.py --solo`, or `pup drive`): the Move Pupper panel has the QR code, the
+average, **Go** and **Level**. Go hands the legs from `drive_agent.py` to `tilt_agent.py`, Level (or STOP,
+or closing the page) hands them back; only one program has them at a time (`robot/move_pupper.py`). Add
+`--lean small`, `big` or `wild`. `pup` works from any folder and lists everything; `pup phones` is the
+phones and the screen only. The rest of this section is about the page on its own (`crowd/server.py`):
 
 Open http://localhost:8031 (VS Code's Ports tab) on the computer with the projector: it shows the
 QR code, and **Go**, **Level** and **Relax**. Each phone gets a dog's name. For now only **Average** is
@@ -554,8 +557,8 @@ echo "04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281  $HOME/.l
 ```
 
 What keeps it tame: a phone counts for 30 degrees at most, is forgotten after 1.5 s of silence,
-and can only say two numbers; Pupper tilts at most 8 degrees forward or back and 6 sideways (`--lean small`) or 20 and 14
-(`--lean big`), and never faster than 15 degrees a second; nothing moves before Go; no word from the server for 0.5 s means level.
+and can only say two numbers; Pupper tilts at most 8 degrees forward or back and 6 sideways (`--lean small`), 20 and 16 (`big`) or 31
+and 24 (`wild`), and never faster than 25 degrees a second; nothing moves before Go; no word from the server for 0.5 s means level.
 
 **On the robot (`--robot`): never tried on a real one.** The walking policies can't tilt: their
 `/cmd_pose` input was constant in training, and 10 degrees on it moves the original policy's joints
@@ -563,14 +566,13 @@ by about 1 radian. **Don't publish `/cmd_pose`.** So `tilt_agent.py` plants the 
 angles to three plain position controllers it loads. There is no balance in it. As it leans the body
 also moves back, down and to the low side, so that the legs reach.
 
-Simulated in MuJoCo (29 Nov; the robot model, the real `tilter.py`, the walking policy's gains, 8-30
-ms of delay, 5-60 ms limp at the handover): no falls. Small leans follow within 2 degrees, big ones
-within about 4. Random crowds on 48 robots (motor gains x0.65-1.2, body x0.85-1.35, friction
-0.35-1.1, motors 2-3 Nm, weight 1.5 cm off): 45 followed, 3 (all heavy, with weak gains) went limp
-by themselves because they sagged 12 degrees. Torque was 1.5 Nm at most. Not simulated: hands on it,
-uneven floors, or feet on carpet. Try the small lean first.
+The small lean ran on the real Pupper (30 Nov: 73 s, then handed the legs back). **The big and wild leans
+have only been simulated** (MuJoCo; the robot model, the real `tilter.py`, the walking policy's gains, told a
+little further to make up for the motors' sag): they reach 31 and 24 degrees within 1-4 degrees, with no body
+contact and under 1 Nm on a normal robot. Go up one step at a time. Lifting a leg to lean further was tried
+in simulation and left out: there is no balance here, and the foot came back down on most robots.
 
-It goes limp on the e-stop, a body tilted more than 12 degrees from what it was told, a blocked
+It goes limp on the e-stop, a body tilted more than 12 degrees from what it was told (whichever way), a blocked
 joint, or no word from the joints or the IMU. If the program dies the legs hold their pose;
 `robot/keyboard_estop.py` still takes their stiffness away, and `python3 crowd/tilt_agent.py
 --release` cleans up. **The gamepad's

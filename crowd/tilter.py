@@ -19,8 +19,9 @@ GOAL_HEARD_S = 0.5  # no word from the server for this long: level
 OFF_TILT_DEG = 12.0  # the body's tilt is this far from what it was told: limp (lifted, fallen, slipped)
 OLD_S = 0.2  # joints or IMU not heard for this long: limp
 OFF_RAD = 0.6  # a joint this far from where it was told to be: limp (lifted, blocked, fallen)
-MAX_RAD_S = 1.5  # no joint is told to move faster than this
-TILT_DEG_S = 20.0  # and the body's tilt never faster than this
+MAX_RAD_S = 2.0  # no joint is told to move faster than this
+SAG_RAD = 0.2  # at most this much more is told, to make up for the motors' sag
+TILT_DEG_S = 30.0  # and the body's tilt never faster than this
 
 
 class Tilter:
@@ -50,9 +51,19 @@ class Tilter:
         if self.phase not in ("off", "limp"):
             self.phase, self.why, self.since = "limp", why, now
 
-    def leaning(self) -> float:
-        """How far from upright the body was told to be (degrees)."""
-        return math.degrees(math.acos(max(-1.0, min(1.0, float(body_tilt.body(*self.tilt)[2, 2])))))
+    @staticmethod
+    def told_for(q: np.ndarray, roll: float, pitch: float) -> np.ndarray:
+        """What to tell the motors so that the joints end up at q: a little further, for the weight they hold."""
+        more = np.clip(body_tilt.holding(q, roll, pitch) / KP, -SAG_RAD, SAG_RAD)
+        return np.clip(q + more, body_tilt.LOWER, body_tilt.UPPER)
+
+    def told_up(self) -> np.ndarray:
+        """Which way is up for the body, as it was told to lean (in the body's frame)."""
+        return body_tilt.body(*self.tilt)[2]
+
+    def off(self, up: np.ndarray) -> float:
+        """How far the body's lean is from what it was told, whichever way (degrees; nan stays nan)."""
+        return math.degrees(math.acos(max(-1.0, min(1.0, float(self.told_up() @ up)))))
 
     def done(self, now: float) -> str:
         """"level" once it stands level again, "limp" once it has been limp long enough, or ""."""
@@ -60,7 +71,7 @@ class Tilter:
             return "level"
         return "limp" if self.phase == "limp" and now - self.since > LIMP_S else ""
 
-    def tick(self, now: float, measured: np.ndarray, joints_at: float, tilted: float, imu_at: float):
+    def tick(self, now: float, measured: np.ndarray, joints_at: float, up: np.ndarray, imu_at: float):
         """(positions, kp, kd) to send now, or None when it isn't driving the legs."""
         if self.phase == "off":
             return None
@@ -70,8 +81,9 @@ class Tilter:
                 self.limp(now, "no word from the joints")
             elif now - imu_at > OLD_S:
                 self.limp(now, "no word from the IMU")
-            elif not abs(tilted - self.leaning()) <= OFF_TILT_DEG:  # nan, too
-                self.limp(now, f"the body is tilted {tilted:.0f} degrees, not {self.leaning():.0f}")
+            elif not (np.isfinite(up).all() and self.off(up) <= OFF_TILT_DEG):
+                self.limp(now, f"the body's tilt is {self.off(up):.0f} degrees from what it was told" if np.isfinite(up).all()
+                          else "the body's tilt is not a number")
             elif np.abs(measured - self.told).max() > OFF_RAD:
                 worst = int(np.abs(measured - self.told).argmax())
                 self.limp(now, f"{body_tilt.JOINTS[worst]} is not where it should be")
@@ -81,13 +93,16 @@ class Tilter:
             goal = self.goal if now - self.goal_at < GOAL_HEARD_S else (0.0, 0.0)
             for k in (0, 1):
                 self.tilt[k] += max(-TILT_DEG_S * dt, min(TILT_DEG_S * dt, goal[k] - self.tilt[k]))
-            self.last = want = body_tilt.joints(*self.tilt, start=self.last)
+            over = max(1.0, body_tilt.size(*self.tilt))  # each way at its own pace: the path can cut a corner
+            self.tilt = [x / over for x in self.tilt]
+            self.last = body_tilt.joints(*self.tilt, start=self.last)
+            want = self.told_for(self.last, *self.tilt)
         else:  # to level, smoothly, from where it was
             share = min(1.0, (now - self.since) / (RISE_S if self.phase == "rising" else LEVEL_S))
             smooth = 0.5 - 0.5 * math.cos(math.pi * share)
             if self.phase == "leveling":
                 self.tilt = [x * (1.0 - smooth) for x in self.from_tilt]  # what the body is told goes level, too
-            want = self.first + (body_tilt.STAND - self.first) * smooth
+            want = self.first + (self.told_for(body_tilt.STAND, 0.0, 0.0) - self.first) * smooth
             if self.phase == "rising" and share >= 1.0:
                 self.phase = "following"
         step = MAX_RAD_S * dt

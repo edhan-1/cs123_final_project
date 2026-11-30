@@ -94,6 +94,14 @@
   button:disabled { opacity: .45; cursor: default; }
   .hands ul { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
   .note { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .move { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 18px; margin: 18px 0; }
+  .move h2 { margin: 0 0 12px; font-size: 24px; display: flex; justify-content: space-between; } #mvCount { color: var(--muted); font-weight: 500; }
+  .mvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: center; }
+  .mvqr { position: relative; aspect-ratio: 1; background: #fff; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); } .mvqr img { width: 100%; display: block; image-rendering: pixelated; }
+  .mvqr img:not([src]) { visibility: hidden; } #mvOpening { position: absolute; inset: 0; display: grid; place-items: center; color: #555; text-align: center; padding: 12px; } .mvqr img[src] + #mvOpening { display: none; }
+  .dish { width: 100%; display: block; } .dish .rim { fill: var(--bg); stroke: var(--line); stroke-width: 2; } .dish .ring { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .dish text { font: 600 12px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; } .dish .avg { fill: var(--key-on); transition: transform .1s linear; }
+  #mvText { font-size: 18px; font-weight: 600; min-height: 1.4em; margin: 12px 0 8px; } .mvnote { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
   @media (max-width: 520px) { .controls { grid-template-columns: 1fr; justify-items: center; } .actions { width: 100%; } }
 </style>
 </head>
@@ -133,6 +141,21 @@
       <button data-cmd="stop" id="stop">STOP <span style="font-weight:400;font-size:13px">(X or Esc)</span></button>
     </div>
     <p id="loopWhy" style="color: var(--muted); font-size: 13px; margin: 8px 0 0; min-height: 1em;"></p>
+  </section>
+
+  <section class="move" id="move" hidden>
+    <h2>Move Pupper <span id="mvCount"></span></h2>
+    <div class="mvgrid">
+      <div class="mvqr"><img id="mvQr" alt="QR code to join"><div id="mvOpening"></div></div>
+      <svg class="dish" viewBox="-110 -110 220 220" aria-label="the average tilt"><circle r="100" class="rim"/><circle r="50" class="ring"/><path d="M-100 0H100M0-100V100" class="ring"/><text y="-78">forward</text><text y="90">back</text><text x="-72" y="5">left</text><text x="72" y="5">right</text><circle id="mvDot" r="15" class="avg"/></svg>
+    </div>
+    <p id="mvText"></p>
+    <div class="hand-buttons">
+      <button id="mvOpen">Show the QR code</button>
+      <button id="mvGo" disabled>Go: let them tilt Pupper</button>
+      <button id="mvLevel" disabled>Level</button>
+    </div>
+    <p class="mvnote">Scan, tap Start, hold the phone flat and tilt. Pupper tilts to everybody's average. Stand Pupper up (S) before Go. STOP levels it, Lie down drops it, and the e-stop works as always.</p>
   </section>
 
   <section class="hands">
@@ -281,6 +304,7 @@ function render(status) {
     document.getElementById("ropePrompt").textContent = `Hop mode refused: ${status.robots[0].last.replace(/^no hop mode: /, "")}`;
   }
   lastStatus = status;
+  showMove(status.move);
   if (bambooMode !== Boolean(status.bamboo)) {
     bambooMode = Boolean(status.bamboo);
     if (looping) setLoop(false);
@@ -318,6 +342,27 @@ function setLoop(on, why = "") {
   document.getElementById("loopWhy").textContent = on ? "Looping: the next one as soon as every robot is ready. Any key or STOP ends it." : why;
   if (on) { if (ropeMode) setRopeMode(false); releaseAll(); loopSentAt = -1e9; loopLastSaid = null; }
 }
+let mvLink = null, moveBusy = false;
+function showMove(m) {  // Move Pupper: drive_both.py --solo
+  const $ = (id) => document.getElementById(id);
+  $("move").hidden = !m;
+  if (!m) return;
+  moveBusy = ["taking", "live", "giving"].includes(m.phase);
+  if (moveBusy && looping) setLoop(false);
+  const link = m.link || "";
+  if (link !== mvLink) { mvLink = link; if (link) $("mvQr").src = "/qr.png?" + encodeURIComponent(link); else $("mvQr").removeAttribute("src"); }
+  $("mvOpening").textContent = m.phase === "closed" ? "" : "Opening the link… about 15 seconds";
+  $("mvCount").textContent = m.phase === "closed" ? "" : `${m.n || 0} ${m.n === 1 ? "phone" : "phones"}`;
+  const r = m.roll || 0, p = m.pitch || 0, k = Math.min(1, 40 / (Math.hypot(r, p) || 1));
+  $("mvDot").style.transform = `translate(${r * k * 100 / 40}px, ${-p * k * 100 / 40}px)`;
+  const words = { closed: "", open: "Waiting. Stand Pupper up (S), then Go.", taking: "Handing the legs to the crowd…", live: "The crowd has Pupper.", giving: "Going level…" };
+  $("mvText").textContent = m.why || words[m.phase];
+  $("mvOpen").textContent = m.phase === "closed" ? "Show the QR code" : "Close";
+  $("mvOpen").disabled = moveBusy;
+  $("mvGo").disabled = m.phase !== "open" || bambooMode || hopMode || ropeMode;
+  $("mvLevel").disabled = m.phase !== "live";
+}
+
 function loopStep(status) {
   if (!looping) return;
   // the connected robots (like every other command); one not connected is left out
@@ -401,6 +446,7 @@ window.drive = {
   },
 };
 function command(cmd) {
+  if (moveBusy && !["lie", "stop"].includes(cmd)) return;  // the crowd has the legs
   if (bambooMode && !["stand", "lie", "stop"].includes(cmd)) return;
   if (looping) setLoop(false);  // any command of yours ends the loop
   if (cmd === "jump" && hopMode) cmd = "hop";  // in hop mode, space and the button hop
@@ -502,6 +548,9 @@ document.querySelectorAll("[data-hold]").forEach((b) => {
   b.addEventListener("pointerdown", (e) => { b.setPointerCapture(e.pointerId); press(b.dataset.hold); });
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => release(b.dataset.hold));
 });
+document.getElementById("mvOpen").addEventListener("click", () => send({ cmd: lastStatus?.move?.phase === "closed" ? "move_open" : "move_close" }));
+document.getElementById("mvGo").addEventListener("click", () => { releaseAll(); send({ cmd: "move_go" }); });
+document.getElementById("mvLevel").addEventListener("click", () => send({ cmd: "move_level" }));
 document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => command(b.dataset.cmd)));
 document.getElementById("bambooBtn").addEventListener("click", toggleBamboo);
 document.getElementById("bambooForward").addEventListener("click", () => bambooHop("bamboo_forward"));

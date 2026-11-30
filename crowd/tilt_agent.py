@@ -57,7 +57,7 @@ class Agent:
         self.node = rclpy.create_node("tilt_agent")
         self.tilter = Tilter()
         self.q, self.q_at = STAND.copy(), -math.inf
-        self.tilted, self.imu_at = math.nan, -math.inf
+        self.tilted, self.up, self.imu_at = math.nan, np.full(3, math.nan), -math.inf  # up: in the body's frame
         self.switching: threading.Thread | None = None
         self.quit = False
         self.pub = {c: self.node.create_publisher(Float64MultiArray, f"/{c}/commands", 10) for c in FORWARD}
@@ -74,7 +74,8 @@ class Agent:
 
     def on_imu(self, msg: Imu) -> None:
         o = msg.orientation
-        self.tilted = math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (o.x * o.x + o.y * o.y)))))
+        self.up = np.array([2 * (o.x * o.z - o.w * o.y), 2 * (o.y * o.z + o.w * o.x), 1 - 2 * (o.x * o.x + o.y * o.y)])
+        self.tilted = math.degrees(math.acos(max(-1.0, min(1.0, self.up[2]))))
         self.imu_at = time.monotonic()
 
     def call(self, client, request, seconds: float = 5.0):
@@ -189,7 +190,7 @@ class Agent:
     def tick(self) -> None:
         now = time.monotonic()
         try:
-            out = self.tilter.tick(now, self.q, self.q_at, self.tilted, self.imu_at)
+            out = self.tilter.tick(now, self.q, self.q_at, self.up, self.imu_at)
         except Exception as e:  # whatever it was: limp
             self.tilter.limp(now, f"{type(e).__name__}: {e}")
             out = (self.tilter.told, 0.0, LIMP_KD)
