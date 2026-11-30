@@ -40,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import logging
+import math
 import os
 import re
 import signal
@@ -50,12 +51,15 @@ import threading
 import bootstrap
 import rclpy
 from rclpy.signals import SignalHandlerOptions
+from sensor_msgs.msg import Imu
+from std_msgs.msg import Float32MultiArray
 
 bootstrap.add_paths()  # makes gemini_pupper/robot importable
 from robot_api import (  # noqa: E402  (needs the path above)
-    FELL_MESSAGE, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, WALK_READY_S, Result, Robot,
-    state_name,
+    FELL_MESSAGE, LLM_CMD_RATE, LOCOMOTION, LOCOMOTION_CONTROLLER, MOTORS_IDLE, SAFE_GYRO_RAD_S, SAFE_TILT_DEG,
+    WALK_READY_S, Result, Robot, state_name,
 )
+from tricks import REFERENCE_SETTLE_S, reference_message_data  # noqa: E402
 
 MAX_VX = 0.4  # m/s forward or back
 MAX_VY = 0.3  # m/s sideways
@@ -67,6 +71,26 @@ BATTERY_SCRIPT = os.path.expanduser("~/pupperv3-monorepo/robot/utils/check_batt_
 BATTERY_EVERY_S = 10.0
 LOW_BATTERY_PCT = 15  # below this: no standing up, no jumping, no hopping
 HOP_TRICK = "hop"  # the clip trick hop mode plays: ready (loops), hop, stand_up (its exit clip)
+# The course jump lands turned: pupper2 turned left 13-23 degrees in every jump (17 on
+# average, 8 jumps, 2026-11-29). So after each jump, turn in place back to the heading
+# from before it (the IMU's yaw), until within FACE_TOLERANCE_DEG or for FACE_MAX_S at most.
+FACE_TOLERANCE_DEG = 3.0
+FACE_MAX_S = 2.0
+FACE_WZ = 45.0  # deg/s at most while turning back (the arrow keys' turn; under MAX_WZ)
+FACE_MIN_WZ = 15.0  # deg/s at least, so the last few degrees still happen
+FACE_SETTLE_S = 0.3  # the policy coasts on a little after the last turn command: wait, then look again
+# The quick jump: the robot API's play_reference_trick, without its fixed waits. It
+# checks the controllers (~0.2 s), stands still 0.5 s, and waits 1.2 s after the jump
+# whether Pupper has landed or not. The agent already knows Pupper is standing in the
+# walking controller (can_walk), so it only makes sure Pupper has been still for
+# STILL_BEFORE_S, and after the jump waits until the IMU says it has landed and is still.
+STILL_BEFORE_S = 0.5  # no speed for this long before a jump (the robot API's settle)
+LANDED_STILL_S = 0.15  # landed: level (SAFE_TILT_DEG) and not turning (SAFE_GYRO_RAD_S) for this long
+
+
+def wrap_deg(a: float) -> float:
+    """An angle in degrees, between -180 and 180."""
+    return (a + 180.0) % 360.0 - 180.0
 
 
 def say(line: str) -> None:
@@ -91,8 +115,56 @@ class Driver:
         self.robot = robot
         self.speed = (0.0, 0.0, 0.0)
         self.speed_at = -1.0  # when the last speed line came
+        self.moved_at = -1.0  # when the last speed that wasn't zero came
         self.doing = ""  # the job running now, in words ("standing up", "jumping", ...)
         self.battery = None  # (percent, volts) from the last reading; None until read, or on a power supply
+        self.yaw = None  # the body's heading from the IMU, degrees counter-clockwise; None until heard
+        robot.node.create_subscription(Imu, "/imu_sensor_broadcaster/imu", self._on_imu, 10)
+
+    def _on_imu(self, msg: Imu) -> None:
+        q = msg.orientation
+        self.yaw = math.degrees(math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+
+    async def quick_jump(self, trick) -> Result:
+        """The jump trick, as play_reference_trick plays it but without its fixed waits."""
+        r = self.robot
+        r.send_speed(0.0, 0.0, 0.0)
+        still = r.now() - max(self.moved_at, self.speed_at if any(self.speed) else -1.0)
+        if still < STILL_BEFORE_S:
+            await asyncio.sleep(STILL_BEFORE_S - still)  # it was walking: settle first
+        data = reference_message_data(trick)
+        r.ref_pub.publish(Float32MultiArray(data=data))
+        await asyncio.sleep(data[0])  # the reference's playback_s
+        end = r.now() + REFERENCE_SETTLE_S
+        while r.now() < end and not r.fallen:  # landed and still: then it's done
+            recent = [s for s in r.imu if s[0] >= r.now() - LANDED_STILL_S]
+            if len(recent) >= 3 and all(tilt < SAFE_TILT_DEG and gyro < SAFE_GYRO_RAD_S for _, tilt, gyro in recent):
+                break
+            await asyncio.sleep(0.02)
+        if r.fallen:
+            return Result(False, f"{trick.name} ended in a fall: {FELL_MESSAGE}")
+        return Result(True, f"played {trick.name}")
+
+    async def face(self, heading: float) -> float:
+        """Turn in place back to heading (degrees, the IMU's yaw): faster the further off,
+        until within FACE_TOLERANCE_DEG once it has stopped coasting (FACE_SETTLE_S), for
+        FACE_MAX_S at most. Returns how far off it ended, settled."""
+        r = self.robot
+        end = r.now() + FACE_MAX_S
+        while r.now() < end and not r.fallen:
+            off = wrap_deg(heading - self.yaw)
+            if abs(off) <= FACE_TOLERANCE_DEG:
+                r.send_speed(0.0, 0.0, 0.0)
+                await asyncio.sleep(FACE_SETTLE_S)
+                off = wrap_deg(heading - self.yaw)
+                if abs(off) <= FACE_TOLERANCE_DEG:
+                    return off  # settled within it
+                continue  # it coasted past: correct again, gently
+            wz = max(FACE_MIN_WZ, min(FACE_WZ, 2.5 * abs(off)))
+            r.send_speed(0.0, 0.0, math.copysign(wz, off))
+            await asyncio.sleep(1 / LLM_CMD_RATE)
+        r.send_speed(0.0, 0.0, 0.0)
+        return wrap_deg(heading - self.yaw)
 
     # ------------------------------------------------------------ what Pupper can do now
     def busy(self) -> bool:
@@ -148,6 +220,8 @@ class Driver:
             vx, vy, wz = (float(a) for a in args)
             self.speed = (clamp(vx, MAX_VX), clamp(vy, MAX_VY), clamp(wz, MAX_WZ))
             self.speed_at = r.now()
+            if any(self.speed):
+                self.moved_at = r.now()
         elif cmd == "stop":
             self.speed = (0.0, 0.0, 0.0)
             await r.immediate_stop()
@@ -172,7 +246,16 @@ class Driver:
                 if trick is None:
                     say(f"no jump: no jump trick in gemini_pupper/tricks (have {list(r.tricks)})")
                     return
-                await self.queue("jumping", lambda: r.play_reference_trick(trick), trick.total_time)
+                async def jump_and_face_back() -> Result:
+                    before = self.yaw
+                    res = await self.quick_jump(trick)
+                    if not res.ok or r.fallen or before is None or self.yaw is None:
+                        return res
+                    turned = wrap_deg(self.yaw - before)
+                    off = await self.face(before)
+                    return Result(True, f"{res.message}; it landed turned {turned:+.0f} deg (+ left), "
+                                        f"turned back to {off:+.0f} deg (settled)")
+                await self.queue("jumping", jump_and_face_back, trick.total_time + FACE_MAX_S)
         elif cmd in ("hop_on", "hop", "hop_off"):
             await self.hop_mode(cmd)
         elif cmd == "lie":

@@ -58,9 +58,11 @@
   .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .actions button { padding: 12px 6px; }
   .actions kbd { display: block; font-size: 12px; opacity: .7; margin-top: 2px; font-family: inherit; }
-  #hopBtn { grid-column: 1 / -1; }
+  #hopBtn, #loopBtn { grid-column: 1 / -1; }
+  #loopBtn[aria-pressed="true"] { background: var(--key-on); color: var(--key-on-text); border-color: var(--key-on); }
   .rope .cam .label[data-hop="1"] { background: rgba(240,160,48,.95); }
   #ropeBtn[aria-pressed="true"] { background: #f0a030; color: #fff; border-color: #f0a030; }
+  #recBtn[aria-pressed="true"] { background: var(--low); color: #fff; border-color: var(--low); }
   #ropeStatus { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 0 0 10px;
                 min-height: 1.5em; overflow-wrap: anywhere; }
   .lead { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
@@ -71,6 +73,10 @@
           font-weight: 700; font-size: 18px; padding: 14px; }
   .hands { margin-top: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
   .hands h2 { font-size: 16px; margin: 0 0 10px; }
+  details > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  details > summary h2 { display: inline; color: var(--text, inherit); }
+  details.more { margin-top: 12px; }
+  details.more[open] > summary, details.fold[open] > summary { margin-bottom: 10px; }
   .cam { position: relative; width: 100%; max-width: 640px; aspect-ratio: 4 / 3; background: #000; border-radius: 10px;
          overflow: hidden; margin-bottom: 10px; }
   .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
@@ -116,12 +122,14 @@
       <button data-cmd="jump" id="jumpBtn">Jump<kbd>Space</kbd></button>
       <button data-cmd="lie">Lie down<kbd>L</kbd></button>
       <button id="hopBtn" aria-pressed="false">Hop mode: off<kbd>H</kbd></button>
+      <button id="loopBtn" aria-pressed="false">Loop jumps: off<kbd>O</kbd></button>
       <button data-cmd="stop" id="stop">STOP <span style="font-weight:400;font-size:13px">(X or Esc)</span></button>
     </div>
+    <p id="loopWhy" style="color: var(--muted); font-size: 13px; margin: 8px 0 0; min-height: 1em;"></p>
   </section>
 
   <section class="hands">
-    <h2>Hand control</h2>
+    <details class="fold"><summary><h2>Hand control</h2> (steer both puppers with your hands; closed until needed)</summary>
     <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="handsLabel"></div></div>
     <p id="handsDebug"></p>
     <p id="handsPrompt">Turn on the camera to steer both puppers with your hands. Stand them up first (S).</p>
@@ -139,30 +147,68 @@
       <li>Walking by hand stops by itself after 3 s: bring your hands back to the start to go again.</li>
       <li>The arrow keys and STOP always win over your hands.</li>
     </ul>
+    </details>
   </section>
 
   <section class="hands rope">
     <h2>Jump rope</h2>
     <div class="cam"><video playsinline muted></video><canvas></canvas><div class="label" id="ropeLabel"></div></div>
     <p id="ropeStatus"></p>
-    <p id="ropePrompt">The person turning the rope faces the camera. Stand the puppers up (S) in the middle of the rope.</p>
+    <p id="ropePrompt">In the RopeWatch app on the phone: Connect, with "Send this phone's motion" on. Stand Pupper up (S), then J.</p>
     <div class="hand-buttons">
-      <button id="ropeCamBtn">Start camera</button>
       <button id="ropeBtn" aria-pressed="false">Jump rope: off (J)</button>
-      <button id="bottomBtn">Rope at the bottom (B)</button>
-      <button id="recalBtn">Forget calibration</button>
+      <button id="recBtn" aria-pressed="false">Record</button>
+      <button id="ropeWithBtn">Jump with: hop</button>
     </div>
-    <label class="lead">Hop this early: <input id="leadInput" type="range" min="0.20" max="0.80" step="0.01" value="0.45">
-      <span id="leadLabel">0.45 s</span></label>
+    <label class="lead">Hop this early: <input id="leadInput" type="range" min="0.00" max="1.20" step="0.01" value="0.55">
+      <span id="leadLabel">0.55 s</span></label>
     <ul>
-      <li>The camera follows the wrist that turns the rope (orange). Each turn, Pupper hops so it is in the air as
-        the rope passes under its feet: it starts the hop "Hop this early" before the rope reaches the bottom.</li>
-      <li>Calibrate: turn steadily and press B each time the rope hits the floor, 3 times or more. Without it, the
-        page assumes the rope is at the bottom when your wrist is at the bottom of its circle.</li>
-      <li>Hops only while the rhythm is steady (0.4 to 1.6 turns a second, for 0.8 s or more) and your wrist is in view.
-        Jump rope mode needs hop mode (J turns it on); H, S, L, STOP and the e-stop work as always.</li>
-      <li>Too early or too late? Slide "Hop this early": later if Pupper lands before the rope arrives, earlier if the rope hits its feet.</li>
+      <li>Tape the phone along the rope handle, <b>top end towards the rope</b>. It sends the handle's tilt through the
+        RopeWatch app (watch/README.md): the rope end tips up as the rope goes over the top, and down as it comes under. The view above draws it: the dips are the bottoms of your turns.</li>
+      <li>Press J and turn at a steady, slightly slow pace, about 0.75 turns a second. Each time the handle comes
+        over the top, Pupper hops, from the very first turn.</li>
+      <li>The rope hits its feet? Slide "Hop this early" up. It lands before the rope arrives? Slide it down.
+        Record saves the run (in ~/rope_logs/ on the Pi) for checking.</li>
     </ul>
+    <details class="more"><summary>More: camera tracking, other timings</summary>
+    <div class="hand-buttons">
+      <button id="srcBtn">Track: phone (T)</button>
+      <button id="ropeCamBtn">Start camera</button>
+      <button id="timingBtn">Timing: top (B)</button>
+    </div>
+    <label class="lead">Beat: <input id="tempoInput" type="range" min="0.20" max="1.50" step="0.05" value="0.90">
+      <span id="tempoLabel">0.90 turns a second</span></label>
+    <ul>
+      <li>Stand side-on to the camera, turning arm towards it, so it sees your wrist go round. Track: blue tape (the
+        default) follows a strip of blue tape on the turning wrist (a ring on the video): only the tape has to be in
+        the picture. Track: phone (the default) uses the phone's motion instead (the RopeWatch app, watch/README.md): no camera, no
+        framing; the canvas shows its upward acceleration, peaking at the bottom of each turn. Track: body uses the pose tracker, which needs your whole upper body in the
+        picture while you turn. A red frame means it can't see what it follows.</li>
+      <li><b>Jump with: hop</b> (the default) uses the small hop trick, in hop mode. <b>Jump with: jump</b>
+        uses the course jump, from standing (J stands Pupper up from hop mode): it is higher (7-8 cm against
+        3 cm), but Pupper can do one only about every 2.3 s, so it suits a turn at a time (or a slow
+        turn); a turn sooner than that gets no jump. Each choice keeps its own "Hop this early".</li>
+      <li><b>Timing: top</b> (the default; B switches to follow, then beat). No beeps, nothing to learn first:
+        press J, and each time your wrist comes over the top of its turn, Pupper hops, so it is in the air as the
+        rope comes down to its feet half a turn later, from the very first turn. After two turns it knows your
+        top-to-bottom time and starts each hop "Hop this early" before the bottom. The hop needs about 0.55 s,
+        so turn a little slower than you'd like: about 0.75 turns a second or slower (the status line says if
+        your top-to-bottom time is too short). Works with the phone and the camera.</li>
+      <li><b>Timing: beat</b>. Press J: three low beeps count in at the "Beat" speed,
+        then a high beep every turn. Start turning on the count-in and land the rope on the high beeps. Pupper
+        starts its hop "Hop this early" before each high beep, from the very first one, so it can stand under
+        the rope from the start.</li>
+      <li>In beat timing the camera is the safety: no hops while your wrist is out of view, and after the first
+        two beats only while the rope really turns at about the beat's speed (within 25%) and lands near the
+        beeps. If you're a little ahead of or behind the beeps, the hops move with you.</li>
+      <li><b>Timing: follow</b> needs no beeps: press J, get into position with the handle low (a 2 second
+        countdown), and start turning at the beep (Go). Pupper learns your rhythm and joins in on about the
+        third turn, hopping only while it is steady (0.5 to 1.6 turns a second) and your wrist is in view.</li>
+      <li>Jump rope mode needs hop mode (J turns it on); H, S, L, STOP and the e-stop work as always.</li>
+      <li>Record saves what the tracker sees (every frame's arm points and verdict, and two pictures a second) on
+        the Pi, in ~/rope_logs/, to look for detection problems. Press it again to stop.</li>
+    </ul>
+    </details>
   </section>
 
   <p class="note">Stand up first. Hold an arrow to walk or turn, or Q / E to circle, and both stop when you let go. If this
@@ -179,15 +225,25 @@ const held = [];  // the arrows held now, newest last: the newest one counts
 let ws = null;
 let handHold = "none", handAt = -1e9;  // the hands' key (hands.js), and when they last said it
 let hopMode = false;  // hop mode: space hops; no walking, no hand control
-let ropeMode = false;  // jump rope mode (needs hop mode): the camera times the hops
+let ropeMode = false;  // jump rope mode: the camera times the hops (or jumps)
+let lastStatus = null;  // the robots' last status (render), for checks before J
+let hopAskedLast = null;  // each robot's last reply when hop mode was asked for
+let ropeAskedLast = null;  // ... and when jump rope mode was turned on
+let ropeWith = "hop";  // what jump rope mode sends: "hop" (the hop trick, in hop mode) or "jump" (the course jump, standing)
+let lastRopeJump = -1e9;  // when jump rope mode last sent a jump
+const JUMP_BUSY_MS = 2300;  // a jump keeps Pupper busy about 2.2 s
 const HAND_STALE_MS = 300;  // a frozen camera or a hidden tab must not leave them walking
 
 // ---------------------------------------------------------------- talking to drive_both.py
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onopen = () => setConn(true);
-  ws.onclose = () => { setConn(false); setTimeout(connect, 1000); };
-  ws.onmessage = (e) => render(JSON.parse(e.data));
+  ws.onclose = () => { setConn(false); if (looping) setLoop(false, "Loop stopped: the page lost the connection."); setTimeout(connect, 1000); };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.watch) { window.ropeCam?.addWatch(msg.watch); return; }  // the Apple Watch's motion, from its iPhone
+    render(msg);
+  };
 }
 function send(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
 function sendHold() {
@@ -209,8 +265,53 @@ function render(status) {
   document.getElementById("doing").textContent = status.doing;
   const box = document.getElementById("robots");
   box.replaceChildren(...status.robots.map(robotCard));
-  // Hop mode refused by every robot (not standing, low battery, no hop trick): show it off again.
-  if (hopMode && status.robots.length && status.robots.every((r) => /^no hop mode/.test(r.last))) setHopMode(false);
+  // hop mode refused by every robot (not standing, low battery, no hop trick): show it off again. Only a
+  // refusal said since we asked (hopAskedLast): the last reply from before is still in the status
+  if (hopMode && hopAskedLast && status.robots.length
+      && status.robots.every((r, i) => r.last !== hopAskedLast[i] && /^no hop mode/.test(r.last))) {
+    setHopMode(false);
+    document.getElementById("ropePrompt").textContent = `Hop mode refused: ${status.robots[0].last.replace(/^no hop mode: /, "")}`;
+  }
+  lastStatus = status;
+  // jump rope mode on and a robot refusing its hops or jumps: say why in the jump rope panel
+  const refusing = ropeMode && status.robots.find((r, i) => ropeAskedLast && r.last !== ropeAskedLast[i]
+    && /^no (jump|hop)\b/.test(r.last) && !/NOT CONNECTED/.test(r.state));
+  if (refusing) document.getElementById("ropePrompt").textContent = `${refusing.name} refused: ${refusing.last.replace(/^no /, "")}`;
+  loopStep(status);
+}
+
+// ---------------------------------------------------------------- loop jumps (O)
+// Jump again (in hop mode: hop again) as soon as every robot says it is ready, so they
+// stay in sync and each jump has finished, landed and settled first. Anything else you
+// do ends the loop, and so does a robot that falls, refuses, lies down or drops out.
+let looping = false, loopSentAt = -1e9, loopLastSaid = null;
+const LOOP_GAP_MS = { jump: 2200, hop: 500 };  // at least this between sends (the Pi: a jump per 2 s, a hop per 0.35 s)
+const READY = { jump: /^standing, ready to walk/, hop: /^hop mode: ready/ };
+function setLoop(on, why = "") {
+  looping = on;
+  const btn = document.getElementById("loopBtn");
+  btn.setAttribute("aria-pressed", String(on));
+  btn.firstChild.textContent = on ? `Loop ${hopMode ? "hops" : "jumps"}: on` : "Loop jumps: off";
+  document.getElementById("loopWhy").textContent = on ? "Looping: the next one as soon as every robot is ready. Any key or STOP ends it." : why;
+  if (on) { if (ropeMode) setRopeMode(false); releaseAll(); loopSentAt = -1e9; loopLastSaid = null; }
+}
+function loopStep(status) {
+  if (!looping) return;
+  // the connected robots (like every other command); one not connected is left out
+  const kind = hopMode ? "hop" : "jump", robots = status.robots.filter((r) => !/NOT CONNECTED|connecting/.test(r.state));
+  if (!robots.length) return setLoop(false, "Loop stopped: no robot is connected.");
+  if (robots.some((r) => /FALLEN/.test(r.state))) return setLoop(false, "Loop stopped: a robot fell over.");
+  if (robots.some((r) => /^lying down|^in /.test(r.state))) return setLoop(false, "Loop stopped: stand them up first (S).");
+  const handsDriving = performance.now() - handAt < HAND_STALE_MS && handHold !== "none";  // as sendHold reads them
+  if (held.length || handsDriving) return setLoop(false, "Loop stopped: you're driving.");
+  // a refusal said since our last send (low battery, not standing, ...): stop, and say why
+  const refused = loopLastSaid && status.robots.find((r, i) => r.last !== loopLastSaid[i] && /^no (jump|hop)/.test(r.last));
+  if (refused) return setLoop(false, `Loop stopped: ${refused.name} said "${refused.last}".`);
+  if (performance.now() - loopSentAt < LOOP_GAP_MS[kind]) return;
+  if (!robots.every((r) => READY[kind].test(r.state))) return;  // still jumping, or settling
+  loopLastSaid = status.robots.map((r) => r.last);
+  loopSentAt = performance.now();
+  send({ cmd: kind, source: "loop" });
 }
 function robotCard(r) {
   const card = el("div", "robot");
@@ -242,6 +343,7 @@ function el(tag, cls = "", text = "") {
 
 // ---------------------------------------------------------------- holding and pressing
 function press(dir) {
+  if (looping) setLoop(false, "Loop stopped: you're driving.");
   if (hopMode) return;  // no walking in hop mode
   if (!held.includes(dir)) held.push(dir);
   sendHold();
@@ -262,15 +364,21 @@ function showHeld() {
 window.drive = {
   setHandHold(hold) { if (hold !== handHold) { handHold = hold; showHeld(); } handAt = performance.now(); },
   command: (cmd) => { if (!hopMode) command(cmd); },  // no hand control in hop mode
+  sendLog(payload) { send({ rope_log: payload }); },  // rope_cam.js, while recording
   ropeHop() {  // rope_cam.js: the rope reaches the bottom in "Hop this early" seconds
-    if (!(hopMode && ropeMode)) return;
-    send({ cmd: "hop", source: "rope" });
+    if (!ropeMode || hopMode !== (ropeWith === "hop")) return;  // the hop needs hop mode; the jump, standing
+    // a jump keeps Pupper busy about 2.2 s (the jump, landing, turning back): don't ask sooner,
+    // it would only be refused (the Pi also allows one jump every 2 s, one hop every 0.35 s)
+    if (ropeWith === "jump" && performance.now() - lastRopeJump < JUMP_BUSY_MS) return;
+    if (ropeWith === "jump") lastRopeJump = performance.now();
+    send({ cmd: ropeWith, source: "rope" });
     const label = document.getElementById("ropeLabel");
-    label.textContent = "Hop!"; label.dataset.hop = "1";
+    label.textContent = ropeWith === "jump" ? "Jump!" : "Hop!"; label.dataset.hop = "1";
     setTimeout(() => { label.textContent = ""; label.dataset.hop = "0"; }, 250);
   },
 };
 function command(cmd) {
+  if (looping) setLoop(false);  // any command of yours ends the loop
   if (cmd === "jump" && hopMode) cmd = "hop";  // in hop mode, space and the button hop
   if (cmd === "stand" || cmd === "lie") setHopMode(false);  // both leave hop mode (stand_up plays first)
   if (cmd !== "stand") releaseAll();  // stop, lie down and jump all start from standing still
@@ -278,7 +386,7 @@ function command(cmd) {
 }
 function setHopMode(on) {
   hopMode = on;
-  if (!on) setRopeMode(false);  // jump rope mode needs hop mode
+  if (ropeMode && on !== (ropeWith === "hop")) setRopeMode(false);  // jumping with hops needs hop mode; with jumps, not
   const btn = document.getElementById("hopBtn");
   btn.setAttribute("aria-pressed", String(on));
   btn.firstChild.textContent = on ? "Hop mode: on" : "Hop mode: off";
@@ -288,17 +396,32 @@ function setHopMode(on) {
 }
 function setRopeMode(on) {
   ropeMode = on;
-  if (window.ropeCam) window.ropeCam.active = on;
+  if (window.ropeCam) window.ropeCam.setActive(on);  // on: the count-in (beat) or the 2 s countdown (follow)
   const btn = document.getElementById("ropeBtn");
   btn.setAttribute("aria-pressed", String(on));
   btn.textContent = on ? "Jump rope: on (J)" : "Jump rope: off (J)";
 }
 function toggleRope() {
-  if (!ropeMode && !hopMode) toggleHop();  // jump rope mode needs hop mode: turn it on first
+  if (looping) setLoop(false);
+  // a robot standing but not yet ready (it says "press s"): J would only be refused
+  const notReady = !ropeMode && lastStatus?.robots.find((r) => /press s/.test(r.state) && !/NOT CONNECTED/.test(r.state));
+  if (notReady) {
+    document.getElementById("ropePrompt").textContent = `${notReady.name} says "${notReady.state}": press S, wait until it's ready, then J.`;
+    return;
+  }
+  if (!ropeMode && !(window.ropeCam && window.ropeCam.ready())) {  // the camera running, or the phone chosen
+    document.getElementById("ropePrompt").textContent = "Choose Track: phone (under More), or Start camera, then J.";
+    return;
+  }
+  if (!ropeMode) ropeAskedLast = lastStatus ? lastStatus.robots.map((r) => r.last) : null;
+  // with hops, hop mode must be on; with jumps, off (the jump starts from standing): switch first
+  if (!ropeMode && hopMode !== (ropeWith === "hop")) toggleHop();
   setRopeMode(!ropeMode);
 }
 function toggleHop() {
+  if (looping) setLoop(false);
   const on = !hopMode;
+  hopAskedLast = lastStatus ? lastStatus.robots.map((r) => r.last) : null;
   setHopMode(on);
   send({ cmd: on ? "hop_on" : "hop_off" });
 }
@@ -311,7 +434,9 @@ addEventListener("keydown", (e) => {
   else if (k === "l" && !e.repeat) command("lie");
   else if (k === "h" && !e.repeat) toggleHop();
   else if (k === "j" && !e.repeat) toggleRope();
-  else if (k === "b" && !e.repeat && window.ropeCam) window.ropeCam.markBottom();
+  else if (k === "t" && !e.repeat) document.getElementById("srcBtn").click();
+  else if (k === "b" && !e.repeat) document.getElementById("timingBtn").click();
+  else if (k === "o" && !e.repeat) setLoop(!looping);
   else if (k === "x" || e.key === "Escape") command("stop");
   else if (e.key === "Enter" && window.hands) { e.preventDefault(); window.hands.confirm(); }
   else if (k === "r" && window.hands) window.hands.startOver();
@@ -321,7 +446,7 @@ addEventListener("keyup", (e) => {
   if (e.key === " ") e.preventDefault();  // so a focused button isn't clicked by the space bar
 });
 addEventListener("blur", releaseAll);  // keys let go while the window can't see them
-document.addEventListener("visibilitychange", () => { if (document.hidden) { releaseAll(); handHold = "none"; } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { releaseAll(); handHold = "none"; if (looping) setLoop(false, "Loop stopped: the page was hidden."); } });
 
 document.querySelectorAll("[data-hold]").forEach((b) => {
   b.addEventListener("pointerdown", (e) => { b.setPointerCapture(e.pointerId); press(b.dataset.hold); });
@@ -329,6 +454,7 @@ document.querySelectorAll("[data-hold]").forEach((b) => {
 });
 document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => command(b.dataset.cmd)));
 document.getElementById("hopBtn").addEventListener("click", toggleHop);
+document.getElementById("loopBtn").addEventListener("click", () => setLoop(!looping));
 document.getElementById("ropeBtn").addEventListener("click", toggleRope);
 document.querySelectorAll("button").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));  // keep focus off buttons
 
@@ -352,12 +478,50 @@ connect();
     prompt: $("ropePrompt"), status: $("ropeStatus"), camBtn: $("ropeCamBtn"),
   });
   $("ropeCamBtn").addEventListener("click", () => window.ropeCam.turnOn());
-  $("bottomBtn").addEventListener("click", () => window.ropeCam.markBottom());
-  $("recalBtn").addEventListener("click", () => window.ropeCam.recalibrate());
+  window.ropeCam.setSource("watch");  // the phone or watch (the RopeWatch app) by default: no camera needed
+  $("srcBtn").addEventListener("click", () => {
+    if (ropeMode) setRopeMode(false);  // a new source starts with a new J
+    const next = { tape: "body", body: "watch", watch: "tape" }[window.ropeCam.source];
+    window.ropeCam.setSource(next);
+    $("srcBtn").textContent = { tape: "Track: blue tape (T)", body: "Track: body (T)", watch: "Track: phone (T)" }[next];
+  });
+  $("recBtn").addEventListener("click", () => {
+    const btn = $("recBtn");
+    const on = btn.getAttribute("aria-pressed") !== "true";
+    const session = window.ropeCam.setRecording(on);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.textContent = on ? `Recording ${session}… (stop)` : "Record";
+  });
   const lead = $("leadInput");
   const setLead = () => { window.ropeCam.setLead(Number(lead.value)); $("leadLabel").textContent = `${Number(lead.value).toFixed(2)} s`; };
   lead.addEventListener("input", setLead);
   setLead();
+  // what jump rope mode sends; each keeps its own beat and lead
+  const kinds = { hop: { tempo: 0.9, lead: 0.55 },  // 0.55: 0.45 was late on the robot (2026-11-29)
+                  jump: { tempo: 0.38, lead: 0.25 } };  // 0.25: a jump 0.30 s after the top (hops were early at 0.15)
+  $("ropeWithBtn").addEventListener("click", () => {
+    if (ropeMode) setRopeMode(false);  // a new choice starts with a new J
+    kinds[ropeWith] = { tempo: Number($("tempoInput").value), lead: Number($("leadInput").value) };
+    ropeWith = ropeWith === "hop" ? "jump" : "hop";
+    $("tempoInput").value = kinds[ropeWith].tempo; $("leadInput").value = kinds[ropeWith].lead;
+    setTempo(); setLead();
+    $("ropeWithBtn").textContent = `Jump with: ${ropeWith}`;
+  });
+  $("timingBtn").addEventListener("click", () => {
+    if (ropeMode) setRopeMode(false);  // a new timing starts with a new J
+    const next = { top: "follow", follow: "beat", beat: "top" }[window.ropeCam.timing];
+    window.ropeCam.setTiming(next);
+    $("timingBtn").textContent = `Timing: ${next} (B)`;
+  });
+  const tempo = $("tempoInput");
+  const setTempo = () => {
+    const hz = Number(tempo.value);
+    window.ropeCam.setTempo(hz);  // used from the next J
+    $("tempoLabel").textContent = `${hz.toFixed(2)} turns a second (${Math.round(60 * hz)} a minute, ${(1 / hz).toFixed(2)} s a turn)`
+      + (ropeWith === "jump" && hz > 0.42 ? ": too fast: Pupper can jump only about once every 2.3 s, so it would skip beats" : "");
+  };
+  tempo.addEventListener("input", setTempo);
+  setTempo();
 </script>
 </body>
 </html>

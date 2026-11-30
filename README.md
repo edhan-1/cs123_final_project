@@ -21,6 +21,14 @@ robot/
   hands.js                   the webcam, the hand tracker and the start pose
   gestures.js                which gesture the hands make
   test_gestures.mjs          node robot/test_gestures.mjs   checks of the gestures; nothing moves
+  rope_cam.js                jump rope mode: the webcam, the pose tracker and the turning wrist
+  rope.js                    the rope's speed and timing from the wrist's height; when to hop
+  rope_replay.mjs            node robot/rope_replay.mjs   replay a recording through rope.js, hop by hop
+  test_rope.mjs              node robot/test_rope.mjs   checks of the rope timing; nothing moves
+  test_beat.mjs              node robot/test_beat.mjs   checks of beat timing (count-in, hops on the beeps); nothing moves
+  tape.js                    jump rope mode: find and follow the blue tape on the turning wrist
+  test_tape.mjs              node robot/test_tape.mjs   checks of the tape finder, with made-up pictures
+  rope_log.py                summarize a jump rope recording (the Record button): python3 robot/rope_log.py
   jump_record.py             measure jumps and hops by listening (moves nothing): delay, tilt, wobble
 training/
   hop_trick.ipynb            Colab notebook: design and train the hop trick (pupper-mjlab, W&B)
@@ -105,6 +113,10 @@ back to you. The line under the cards says what both robots are being told.
 | hold Q / E | ↺ ↻ | circle counter-clockwise / clockwise around each other, face to face (see below) |
 | Space | Jump | jump in place (only while standing still); in hop mode, one small hop |
 | H | Hop mode | on: both get into the hop trick's ready stance (from standing still). Off (or S): both stand back up |
+| O | Loop jumps | jump again (in hop mode: hop again) as soon as every robot is ready; any key, STOP, a fall or a refusal ends it |
+| J | Jump rope | jump rope mode on / off (it turns hop mode on first): the webcam times the hops to your rope |
+| T | Track | what marks the turning wrist in jump rope mode: blue tape on it (default) or the body |
+| B | Timing | jump rope timing: beat (default: Pupper hops to the page's beeps) or follow (to the rope the camera sees) |
 | L | Lie down | relax the motors: lie down |
 | X or Esc | STOP | stop and stand still |
 
@@ -176,10 +188,159 @@ These rules keep the hands from running away with the robots:
 - The camera works only on `http://localhost:8020`. Browsers refuse a camera on
   a plain `http://` address such as the Pi's.
 
+## Jump rope mode
+
+The jump rope panel at the bottom of the page. It has two timings (**B** switches):
+
+- **beat** (the default): the page beeps the rhythm and Pupper hops to the beeps, from
+  the first one. The camera is the safety.
+- **follow**: no beeps; the camera learns the turner's rhythm, and Pupper joins in on
+  about the third turn.
+
+Follow timing has a problem once Pupper stands under the rope: the rope comes round
+in less than one turn, before the camera has learnt anything. Beat timing gets round
+that by giving the turner the rhythm instead of learning it.
+
+**Jump with: hop or jump** (a button in the panel). The hop is the small hop trick
+(below), in hop mode. The jump is the course jump, from standing: higher (7-8 cm),
+but slow. The robot API's play_reference_trick checks the controllers (about 0.2 s),
+stands still 0.5 s, plays the 0.94 s jump, then waits a fixed 1.2 s for it to land. The
+agent plays it itself instead (`quick_jump` in `drive_agent.py`): no controller check
+(it knows Pupper is standing in the walking controller), the 0.5 s only if Pupper was
+just walking, the same jump reference, then only until the IMU says Pupper has landed
+and is still (level within 20 degrees, turning slower than 0.5 rad/s, for 0.15 s; 1.2 s
+at most). Then the agent turns Pupper back to
+the heading it had before the jump (the jump lands turned left: 13-23 degrees, 17 on
+average, in 8 jumps on pupper2), closed loop on the IMU, within 3 degrees once it has stopped coasting (it waits
+0.3 s and looks again), for at most 2 s. So Pupper is busy about 2.2 s a jump and turns down any jump that comes sooner. The Pi also allows
+one jump every 2 s anyway (`JUMP_GAP_S`). So the jump works with beat timing and
+a slow beat: 0.38 a second (2.6 s a beat) to start with, and "Hop this early" 0.40 s
+(the network, plus about 0.3 s into the jump's reference to the middle of its push and
+tuck). That is too slow to turn a rope over the head (it only keeps its
+arc at about 0.5 turns a second or faster), so swing the rope back and forth under
+Pupper instead, lowest under its feet on every high beep: the wrist is lowest then
+too, so the camera's checks work the same way. Each choice keeps its own "Beat"
+and "Hop this early". The jump lands tilted and a little turned, so a run of jumps
+will slowly turn Pupper.
+
+### Beat timing
+
+Press **J**. Three low beeps count in at the "Beat" speed (0.9 turns a second to start
+with: our turner's speed), with big 3, 2, 1 on the video, then a high beep every turn.
+The turner starts turning on the count-in and lands the rope on the high beeps, like
+playing to a metronome. Pupper starts each hop "Hop this early" before a high beep,
+beginning with the first, so it can stand under the rope from the start. The beeps
+are scheduled on the browser's audio clock, so they are exactly on the beat (`Beat` in
+`robot/rope.js`, `scheduleBeeps` in `robot/rope_cam.js`).
+
+The camera still watches the wrist, and it can stop hops but never adds any:
+
+- no hops while it can't see the turning wrist;
+- on the first two beats, while the turner is getting going, the wrist only has to be
+  moving;
+- after that, only while the rope really turns (the follow timing's checks below)
+  at about the beat's speed, within 25%, and lands within a quarter of a turn of the
+  beeps.
+
+If the turner is ahead of or behind the beeps, the hops move with them. People turn a
+little ahead of a click (ours by 0.25-0.35 s at 0.9 turns a second), so each lowest
+point moves the beat half way to it (0.8 of the way on the first ones), and "off the
+beat" (more than a quarter of a turn, and at most 0.3 s) is measured from where the
+turner has been, not from the beep. The followed beat stays within 0.45 of a turn of
+the beeps. With the watch or phone, beat timing also keeps only the motion at the beat's
+speed (two band-pass stages): a slow turn is pushed along twice a turn, harder than the
+push at its bottom. The beat
+speed is fixed when J is pressed; slide "Beat" and press J again to change it.
+
+### Follow timing
+
+The turner's wrist goes up and down
+once per turn of the rope, and the rope is at the bottom when the wrist is at its
+lowest. `robot/rope.js` uses only the wrist's **height**, so it works whether the camera
+sees the wrist go round a circle or, edge-on, up and down along a line (as in our first
+real recording):
+
+- **the speed:** how long until the height's wave repeats (the best match of the last
+  3 s with itself shifted by one turn);
+- **when the wrist is next at its lowest:** from the freshest real turning point in the
+  data. If the wrist has passed the top of a turn since its last bottom, the next
+  bottom is that top plus the usual top-to-bottom time of the last turns; otherwise the
+  last bottom plus a turn. That keeps the real shape of the motion: our turner lingered
+  at the bottom and flicked over the top.
+
+Each turn, when the wrist will be at its lowest in "Hop this early" seconds, the page
+asks both robots for one hop, so they are in the air as the rope passes under their
+feet. That lead covers the network, the hop trick's ready loop, its dip and push, and
+half its time in the air: 0.55 s to start with, on a slider (0.45 was late on the robot). Set it once before a
+demo: later if Pupper lands before the rope arrives, earlier if the rope catches its
+feet.
+
+**Checked against a real recording** (`node robot/rope_replay.mjs <recording>` replays
+one through `rope.js` and compares every hop with the wrist's real lowest points):
+on `20261129-212331` (blue tape, 0.9 turns a second) all 9 hops were within 0.04 s of
+the real lowest point, averaging -0.004 s; Pupper's hop is in the air about +-0.08 s
+around that. The first version of this timing (a circle around the wrist's path) made
+no hops at all on it, because the wrist went up and down instead of round.
+
+**Blue tape on the turning wrist (the default, "Track: blue tape").** Each frame, the
+page shrinks the picture to 320 pixels wide and looks for a clear blue (hue 200-250°,
+saturated, not too dark) in a patch the size of a strip of tape (`robot/tape.js`).
+That follows the wrist without the pose tracker, so only the tape has to be in the
+picture, and it runs faster. Colour alone isn't enough (the first room had a teal wall
+stripe and small blue things), so it follows the tape over time: once it has it, it
+keeps the patch nearest where the tape just was; finding it again, it skips patches
+that have sat in the same place for 4 s, and it lets go of a followed patch that
+never moves when a moving one appears. A ring marks the tape on the video; a red
+frame means it can't see it. **T** switches to "Track: body", the pose tracker.
+
+**Recording.** Record (in the jump rope panel) saves every frame's tape or arm
+positions and verdict, and two small pictures a second, in `~/rope_logs/<time>/` on
+pupper2; `python3 robot/rope_log.py --timeline` summarizes the newest one: the frame
+rate, how often the tape or the wrists were found, sudden jumps, the circle and the
+speed, why it waited, and the hops, with the pictures to look at. For a beat timing
+recording it also says how far the turner was from the beeps.
+
+**Apple Watch ("Track: watch").** The watch on the turning wrist sends its upward
+acceleration (gravity taken out) through an iPhone app to `drive_both.py`, on port 8021
+over the Wi-Fi. That port takes only this motion, and only with a token; it can't
+drive anything. Going round a circle, the hand's acceleration points straight up at
+the bottom of each turn, so its peaks are the bottoms of the turns: no camera, no
+calibration. How to build and use the two small apps: [watch/README.md](watch/README.md).
+
+**With "Track: body", set up the camera first.** The pose tracker finds the wrist by finding the person,
+so the turner's whole upper body, head to hips, has to stay in the picture **while
+turning**, not just while standing still. Put the laptop at about chest height, 2 to 3 m
+away, with the light on the turner rather than behind them (a camera tilted up at
+ceiling lights leaves them dark). A red frame round the video means it can't see a
+person or their shoulders. In the first recording (`~/rope_logs/20261129-210852`) the
+turner was tracked perfectly while standing in front of the camera, then drifted to
+the edge once turning, until only an arm was in view, and no person was found at all.
+
+**No calibration.** In beat timing the count-in is the time to get into position. In
+follow timing, J starts a 2-second countdown on the video; at **Go** the page beeps and
+starts watching (nothing seen before Go counts), and the turner starts turning.
+
+1. Stand the puppers up (S) in the middle of the rope, and press **Start camera** in
+   the jump rope panel. The turning arm is drawn in orange, with the wrist's path.
+2. Press **J**: jump rope mode on (it turns hop mode on first). Beat timing: the
+   count-in starts. Follow timing: the countdown starts.
+3. Beat timing: start turning on the count-in and land the rope on the high beeps;
+   Pupper hops for every high beep. Follow timing: start turning at the beep; Pupper
+   joins in on about the third or fourth turn (about 1.8 s to measure the rhythm,
+   then 0.5 s of steady turning before the first hop).
+
+In follow timing it hops only while the rhythm is steady: the wrist in view, moving up and down by at
+least 3% of the picture's height each way, 0.5 to 1.6 turns a second, a wave that
+repeats well, and the last turns within 12% of each other in length and shape, all of
+it for at least 0.5 s. (A turn that suddenly speeds up can't be foreseen from the
+turns before it: that hop will be off.) Otherwise Pupper waits in its ready stance. The Pi allows one hop every
+0.35 s (`HOP_GAP_S` in `drive_both.py`), the robots only hop in hop mode, and H, S,
+L, STOP and the e-stop work as always. Turning hop mode off turns jump rope mode off.
+
 ## How it works
 
 ```
-laptop: drive_both.html (keys, buttons, hands.js + gestures.js)
+laptop: drive_both.html (keys, buttons, hands.js + gestures.js, rope_cam.js + rope.js)
    │  WebSocket: the key held, 20 times a second; stand / jump / hop / stop / lie
    ▼
 pupper2: drive_both.py ── the same line to both, at the same moment ──┐
@@ -206,8 +367,8 @@ next to another agent. Logs are in `/tmp/gemini-pupper/drive.log` on each robot.
 
 `drive_both.py` options: `--solo` drives only this robot, `--other HOST` drives
 another robot instead of pupper1, and `--port` changes the page's port. The
-speeds (`WALK`, `TURN`, `ORBIT_*`, `HANDS_WALK_MAX_S`) are at the top of the
-file. `drive_agent.py --relax` relaxes the motors and exits (`stop.sh` uses it).
+speeds (`WALK`, `TURN`, `ORBIT_*`, `HANDS_WALK_MAX_S`, `HOP_GAP_S`) are at the top of
+the file. `drive_agent.py --relax` relaxes the motors and exits (`stop.sh` uses it).
 
 ## The hop trick (for jump rope)
 
@@ -288,6 +449,10 @@ gemini_pupper has the camera's calibration.
 
 ```bash
 node robot/test_gestures.mjs     # 18 checks of the hand gestures, with made-up hands (node is in ~/.local/node/bin)
+node robot/test_rope.mjs         # 15 checks of the jump rope timing, with made-up wrist motions
+node robot/test_beat.mjs         # 13 checks of beat timing: count-in, a hop for every beat, its safety, the slow jump, the watch
+node robot/rope_replay.mjs       # replay the newest jump rope recording through rope.js, against its real lowest points
+node robot/test_tape.mjs         # 11 checks of the blue tape finder and tracker, with made-up pictures
 python3 robot/drive_both.py --solo   # with no stack running: the page works, nothing moves
 ```
 
@@ -300,6 +465,11 @@ panel still shows every gesture.
   circling, the jump and the hand gestures have only run against stand-in robots
   at a desk. The agent did start on both robots and read their batteries, and the
   page and the gestures were tried in Chrome with a webcam. Start with short taps.
+- **Jump rope mode has not been tried on the robots yet.** Follow timing was checked
+  against a real webcam recording (above); beat timing only with made-up turners.
+  The real "Hop this early" (the robots' delay from the command to mid-air) has to be
+  found with the slider: try beat timing with no rope first, and film it in slow
+  motion to see where in the hop each high beep falls.
 - **Driving is open loop.** Nothing measures where the robots are, so they drift
   off each other's line, and circling assumes they are 1.5 m apart. The
   AprilTags will fix that.
