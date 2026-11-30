@@ -13,6 +13,10 @@ case "$what" in
     if [ "${1:-}" = anyway ]; then shift; else
       python3 robot/preflight.py || { echo; echo "Not starting: see NO-GO above. (pup demo anyway starts it anyway.)"; exit 1; }
     fi
+    if pgrep -f "[d]rive_both.py|[c]rowd/server.py" >/dev/null; then  # an older page: it levels and lets go first
+      echo "Closing the page that was open..."; pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"
+      for i in $(seq 1 15); do pgrep -f "[d]rive_both.py|[c]rowd/server.py|[d]rive_agent.py|[t]ilt_agent.py" >/dev/null || break; sleep 1; done
+    fi
     robot/start.sh --stack-only || exit 1
     grep -q "FAILED" /tmp/gemini-pupper/controllers_ready 2>/dev/null && { echo "Some controllers did not load: pup stop, then pup demo again."; exit 1; }
     trap 'echo; echo "Ending: Pupper lies down."; robot/stop.sh' EXIT
