@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd tilt</title>
+<style>
+  :root { --bg: #f4f3ef; --card: #fff; --text: #16181c; --muted: #666c75; --line: #dcdad3; --all: #2f6fde; --go: #1f8a4c; --stop: #c23b2e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --card: #1c1f25; --text: #f3f2ee; --muted: #9aa0a8; --line: #2c3038; --all: #4d8bf0; --go: #35b06a; --stop: #e0574a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 18px/1.45 system-ui, sans-serif; padding: clamp(14px, 2.4vw, 40px);
+    display: grid; grid-template-columns: minmax(280px, 5fr) 7fr; gap: clamp(16px, 3vw, 44px); align-items: center; }
+  h1 { font-size: clamp(32px, 4.4vw, 64px); line-height: 1; margin: 0 0 14px; letter-spacing: -.02em; }
+  #qr { width: 100%; max-width: 520px; background: #fff; border-radius: 18px; image-rendering: pixelated; display: block; }
+  .frame { position: relative; width: min(100%, 62vh); aspect-ratio: 1; background: #fff; border-radius: 18px; overflow: hidden; }
+  #opening { position: absolute; inset: 0; display: grid; place-items: center; color: #444; font-size: 22px; } #qr:not([src]) { visibility: hidden; } #qr[src] + #opening { display: none; }
+  .steps { display: flex; gap: 8px 22px; flex-wrap: wrap; margin: 14px 0 0; padding-left: 1.2em; font-weight: 600; } .steps li { margin-left: .6em; }
+  .link { font: 14px ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; margin-top: 10px; }
+  .big { font-size: clamp(40px, 5vw, 76px); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  .scene { height: 30vh; perspective: 900px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 18px; background: var(--card); margin: 12px 0; overflow: hidden; }
+  #dog { position: relative; width: 130px; height: 200px; transform-style: preserve-3d; }
+  #dog div { position: absolute; border-radius: 14px; }
+  .body { inset: 20px 22px; background: var(--all); } .nose { left: 43px; top: 4px; width: 44px; height: 28px; background: var(--text); }
+  .leg { width: 24px; height: 42px; background: var(--muted); } .fl { left: 0; top: 30px; } .fr { right: 0; top: 30px; } .bl { left: 0; bottom: 26px; } .br { right: 0; bottom: 26px; }
+  #text { text-wrap: balance; font-size: clamp(22px, 2.6vw, 38px); line-height: 1.2; min-height: 2.4em; margin: 10px 0 0; font-weight: 600; }
+  .bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: var(--go); }
+  .mode { background: var(--card); color: var(--text); border: 2px solid var(--line); padding: 10px 18px; } .mode.on { border-color: var(--all); }
+  #scores { margin: 10px 0 0; padding: 0; list-style: none; display: flex; gap: 18px; flex-wrap: wrap; font-weight: 600; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  button { font: 600 18px system-ui, sans-serif; color: #fff; border: 0; border-radius: 12px; padding: 14px 24px; cursor: pointer; background: var(--go); }
+  #level { background: var(--muted); } #relax { background: var(--stop); }
+  #robot { color: var(--muted); font-size: 15px; margin: 8px 0 0; } .num { font-variant-numeric: tabular-nums; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<section>
+  <h1>Move Pupper</h1>
+  <div class="frame"><img id="qr" alt="QR code to join"><div id="opening">Opening the link… about 15 seconds</div></div>
+  <ol class="steps"><li>Scan with your camera</li><li>Tap Start</li><li>Hold it flat and tilt</li></ol>
+  <div class="link" id="link"></div>
+</section>
+<section>
+  <div class="row"><button class="mode" data-mode="average">Average</button><button class="mode" data-mode="copycat">Copycat</button><button class="mode" data-mode="sync">Sync to unlock</button><span class="big" id="n" style="margin-left:auto">0</span><span id="people">phones</span></div>
+  <p id="text"></p>
+  <div class="bar"><i id="bar"></i></div>
+  <ul id="scores"></ul>
+  <div class="scene"><div id="dog"><div class="leg fl"></div><div class="leg fr"></div><div class="leg bl"></div><div class="leg br"></div><div class="body"></div><div class="nose"></div></div></div>
+  <p class="num" id="nums" style="margin:0 0 10px"></p>
+  <div class="row"><button id="go">Go</button><button id="level">Level</button><button id="relax">Relax motors</button></div>
+  <p id="robot"></p>
+</section>
+<script src="/woof.js"></script>
+<script>
+let woofs = null, shown = null;
+const $ = (id) => document.getElementById(id);
+for (const what of ["go", "level", "relax"]) $(what).addEventListener("click", () => fetch("/" + what, { method: "POST", headers: { "X-Crowd": "1" } }));
+for (const b of document.querySelectorAll("[data-mode]")) b.addEventListener("click", () => fetch("/mode/" + b.dataset.mode, { method: "POST", headers: { "X-Crowd": "1" } }));
+addEventListener("click", () => woofReady());  // browsers allow sound only after a click
+addEventListener("keydown", (e) => { if (e.key === "Escape" || e.key === "x") $("level").click(); });
+async function look() {
+  try {
+    const s = await (await fetch("/state")).json();
+    $("n").textContent = s.n; $("people").textContent = s.n === 1 ? "phone" : "phones"; $("link").textContent = s.link;
+    if (s.link !== shown) { shown = s.link; if (s.link) $("qr").src = "/qr.png?" + encodeURIComponent(s.link); else $("qr").removeAttribute("src"); }
+    $("text").textContent = s.text; $("bar").style.width = 100 * s.progress + "%";
+    for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === s.mode);
+    $("scores").replaceChildren(...s.scores.map(([name, won]) => Object.assign(document.createElement("li"), { textContent: `${name} ${won}` })));
+    if (woofs !== null && s.woofs > woofs) woof();
+    woofs = s.woofs;
+    const word = (v, plus, minus) => `${Math.abs(v).toFixed(0)}° ${Math.abs(v) < 1 ? "" : v > 0 ? plus : minus}`;
+    $("nums").style.visibility = s.live && s.mode === "copycat" ? "hidden" : "visible";  // it would tell them the answer in numbers
+    $("nums").textContent = `Average: ${word(s.roll, "right", "left")}, ${word(s.pitch, "forward", "back")}. Pupper: ${word(s.out[0], "right", "left")}, ${word(s.out[1], "nose down", "nose up")}.`;
+    $("robot").textContent = `${s.live ? "LIVE" : "Level"} · ${s.robot}`;
+    $("dog").style.transform = `rotateX(${50 - 2 * s.out[1]}deg) rotateY(${2 * s.out[0]}deg)`;  // drawn twice as big as it is
+  } catch { $("robot").textContent = "The server is gone."; }
+  setTimeout(look, 100);
+}
+look();
+</script>
+</body>
+</html>

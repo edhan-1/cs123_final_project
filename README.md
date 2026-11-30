@@ -352,6 +352,68 @@ then make the robots jump. It reports the tilt and wobble of each landing. Its
 "in the air" estimate (from the leg torques) didn't work on the course jump, so
 for now, time in the air comes from a slow-motion video.
 
+## Crowd tilt
+
+People scan a QR code and tilt their phones, and Pupper's body tilts to the average (`crowd/`).
+
+```bash
+python3 crowd/server.py --tunnel                    # for demos: a real https address, no warnings; nothing moves
+python3 crowd/server.py --tunnel --robot --bark     # the same, and Pupper moves and woofs
+python3 crowd/server.py --self-signed               # no internet: phones on the same Wi-Fi, after a warning
+python3 crowd/test_crowd.py                         # 115 checks; no robot, no ROS
+```
+
+Or use `pup`, which works from any folder (`pup` alone lists everything): `pup phones` for the phones and
+the screen only, and `pup stack`, `pup estop`, `pup drive`, `pup game` in a terminal each for the robot.
+
+Open http://localhost:8031 (VS Code's Ports tab) on the computer with the projector: it shows the
+QR code, the games, and **Go**, **Level** and **Relax**. Each phone gets a dog's name. The games:
+
+- **Average**: Pupper leans to everybody's average.
+- **Copycat**: Pupper strikes a lean (one of 8 ways) and woofs; everybody copies it with their phone
+  for 5 s, and the closest one over the last 1.5 s wins the round: its phone turns green and woofs.
+  5 rounds, then a champion. Nobody wins a round by being more than 12 degrees off.
+- **Sync to unlock**: at least 2 phones, 80% of them tilted 10 degrees or more and within 35 degrees
+  of the same way. Hold it for 3 s and Pupper bows and woofs. Breaking it runs the count down.
+
+Phones and the screen woof by themselves (a tap or click first: browsers need one; an iPhone's
+silent switch mutes it). `--bark` makes the Pi's own speaker woof, too. Phones give their tilt only to https
+pages. `--tunnel` starts Cloudflare's free tunnel (no account): people scan, tap Start (iPhones ask
+once about motion: Allow), and play, on any network. The address is new each run and the QR code
+follows it; it puts the phones' page on the internet, with a random word in the address, and
+nothing else answers. Free tunnels come with no promises, so have `--self-signed` on a phone's
+hotspot as the backup, and for a printed QR code use a tunnel with an address of your own (`--url`).
+Get the program once (check the number with Cloudflare's release page):
+
+```bash
+curl -L -o ~/.local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-linux-arm64
+echo "04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281  $HOME/.local/bin/cloudflared" | sha256sum -c && chmod +x ~/.local/bin/cloudflared
+```
+
+What keeps it tame: a phone counts for 30 degrees at most, is forgotten after 1.5 s of silence,
+and can only say two numbers; everybody together tilts Pupper 8 degrees forward or back and 6 sideways (`--lean small`) or 20
+and 14 (`--lean big`), slowly; nothing moves before Go; no word from the server for 0.5 s means level.
+
+**On the robot (`--robot`): never tried on a real one.** The walking policies can't tilt: their
+`/cmd_pose` input was constant in training, and 10 degrees on it moves the original policy's joints
+by about 1 radian. **Don't publish `/cmd_pose`.** So `tilt_agent.py` plants the feet and sends joint
+angles to three plain position controllers it loads. There is no balance in it. As it leans the body
+also moves back, down and to the low side, so that the legs reach.
+
+Simulated in MuJoCo (29 Nov; the robot model, the real `tilter.py`, the walking policy's gains, 8-30
+ms of delay, 5-60 ms limp at the handover): no falls. Small leans follow within 2 degrees, big ones
+within about 4. Random crowds on 48 robots (motor gains x0.65-1.2, body x0.85-1.35, friction
+0.35-1.1, motors 2-3 Nm, weight 1.5 cm off): 45 followed, 3 (all heavy, with weak gains) went limp
+by themselves because they sagged 12 degrees. Torque was 1.5 Nm at most. Not simulated: hands on it,
+uneven floors, or feet on carpet. Try the small lean first.
+
+It goes limp on the e-stop, a body tilted more than 12 degrees from what it was told, a blocked
+joint, or no word from the joints or the IMU. If the program dies the legs hold their pose;
+`robot/keyboard_estop.py` still takes their stiffness away, and `python3 crowd/tilt_agent.py
+--release` cleans up. **The gamepad's
+e-stop does not reach these controllers if `tilt_agent.py` has died.** Stand Pupper up with
+`drive_both.py` (S) and quit it first.
+
 ## Next: AprilTags
 
 The next step is to let the robots see each other. Then walking towards each

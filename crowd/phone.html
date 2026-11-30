@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf7ee">
+<title>Move Pupper</title>
+<style>
+  :root { --bg: #fbf7ee; --ink: #1d1b16; --soft: #746e60; --line: #e4dcc8; --me: #e8731a; --all: #2b62d9; --win: #17803d; --card: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16150f; --ink: #f5f0e2; --soft: #a59d89; --line: #37332a; --me: #ff9142; --all: #6a97ff; --win: #1c8f47; --card: #201e17; } }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.4 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: background .25s; }
+  main { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); }
+  h1 { font-size: clamp(38px, 12vw, 56px); line-height: 1; letter-spacing: -.03em; margin: 0; }
+  p { margin: 0; max-width: 28ch; } .soft { color: var(--soft); font-size: 16px; }
+  button { font-family: inherit; font-size: 24px; font-weight: 700; line-height: 1; color: #fff; background: var(--me); border: 0; border-radius: 999px; padding: 22px 0; width: min(100%, 320px); }
+  button:active { transform: scale(.98); } button:focus-visible { outline: 3px solid var(--all); outline-offset: 3px; }
+  .tray { width: 150px; height: 120px; } .tray .ph { animation: rock 3.2s ease-in-out infinite; transform-origin: 75px 62px; }
+  @keyframes rock { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(13deg); } }
+  @media (prefers-reduced-motion: reduce) { .tray .ph { animation: none; } }
+  #play { display: none; } body.on #play { display: flex; } body.on #hello { display: none; }
+  #name { font-size: 16px; font-weight: 600; color: var(--soft); }
+  #say { font-size: clamp(22px, 6.5vw, 28px); font-weight: 700; line-height: 1.2; min-height: 2.4em; display: grid; place-items: center; max-width: 18ch; text-wrap: balance; }
+  #dish { width: min(80vw, 46dvh, 360px); aspect-ratio: 1; border-radius: 50%; background: var(--card); border: 2px solid var(--line); position: relative; touch-action: none; }
+  #dish::before, #dish::after { content: ""; position: absolute; border-radius: 50%; border: 2px dashed var(--line); } #dish::before { inset: 30%; } #dish::after { inset: 12%; }
+  .dot { position: absolute; left: 50%; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); z-index: 1; transition: left .13s linear, top .13s linear; }
+  #all { width: 60px; height: 60px; background: var(--all); opacity: .85; } #me { width: 32px; height: 32px; background: var(--me); z-index: 2; }
+  .key { display: flex; gap: 22px; font-size: 16px; color: var(--soft); } .key b { display: inline-block; width: 13px; height: 13px; border-radius: 50%; margin-right: 7px; }
+  body.win { background: var(--win); color: #fff; } body.win #name, body.win .key { color: #fff; } body.win .key b { outline: 2px solid #fff; }
+  #bigwoof { position: fixed; inset: 0; display: grid; place-items: center; font-size: 26vw; font-weight: 800; letter-spacing: -.05em; color: #fff; background: var(--win); opacity: 0; pointer-events: none; z-index: 9; }
+  #bigwoof.show { animation: pop 1.1s ease-out; } @keyframes pop { 0% { opacity: 0; transform: scale(.7); } 12%, 60% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+</style>
+</head>
+<body>
+<main id="hello">
+  <svg class="tray" viewBox="0 0 150 120" aria-hidden="true"><g class="ph"><rect x="22" y="50" width="106" height="24" rx="10" fill="var(--ink)"/><rect x="32" y="46" width="86" height="8" rx="4" fill="var(--me)"/></g><path d="M30 104h90" stroke="var(--line)" stroke-width="6" stroke-linecap="round"/></svg>
+  <h1>Move Pupper</h1>
+  <p>Hold your phone flat, like a tray. Tilt it, and the robot dog leans too.</p>
+  <button id="go">Start</button>
+  <p class="soft" id="hint"></p>
+</main>
+<main id="play">
+  <div id="name"></div>
+  <div id="say" aria-live="polite">Connecting…</div>
+  <div id="dish"><div class="dot" id="all"></div><div class="dot" id="me"></div></div>
+  <div class="key"><span><b style="background:var(--me)"></b>you</span><span><b style="background:var(--all)"></b><span id="n">everyone</span></span></div>
+  <p class="soft" id="help"></p>
+</main>
+<div id="bigwoof" aria-hidden="true">WOOF</div>
+<script src="WORD/woof.js"></script>
+<script>
+const MAX = 30;
+const $ = (id) => document.getElementById(id);
+const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+let woofs = null;  // how many woofs this phone has heard about
+let zero = null, mine = { roll: 0, pitch: 0 }, first = [], heard = 0, sending = false, dragging = false, started = false, over = false, misses = 0, wait = 0;
+const clamp = (v) => Math.max(-MAX, Math.min(MAX, v));
+const put = (dot, r, p) => { dot.style.left = 50 + 40 * r / MAX + "%"; dot.style.top = 50 - 40 * p / MAX + "%"; };
+const asks = window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission;  // iPhone and iPad
+if (asks) $("hint").textContent = "Your iPhone will ask about motion. Tap Allow.";
+if (/FBAN|FBAV|Instagram|MicroMessenger|Line\//.test(navigator.userAgent || "")) $("hint").textContent = "If tilting doesn't work, open this page in Safari or Chrome.";
+
+// beta: front-back, gamma: left-right, in the phone's own axes; turn them if the screen is turned
+function read(e) {
+  if (e.beta === null || e.gamma === null || dragging) return;
+  const a = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+  const roll = e.gamma * Math.cos(a) + e.beta * Math.sin(a), back = e.beta * Math.cos(a) - e.gamma * Math.sin(a);
+  heard++;
+  if (!zero) {  // however they hold it at the start is "level"
+    first.push([roll, back]);
+    if (first.length < 8) return;
+    zero = [0, 1].map((k) => first.map((f) => f[k]).sort((x, y) => x - y)[4]);
+  }
+  mine = { roll: clamp(roll - zero[0]), pitch: clamp(-(back - zero[1])) };  // top edge down: pitch +
+}
+
+async function send() {
+  if (sending || over || document.hidden) return;
+  sending = true;
+  try {
+    const r = await fetch(location.pathname + "/tilt", { method: "POST", body: JSON.stringify({ id, ...mine }), signal: AbortSignal.timeout(3000) });
+    if (r.status === 404) { over = true; $("say").textContent = "This game has ended. Scan the code again to rejoin."; document.body.classList.remove("win"); return; }
+    if (!r.ok) throw new Error(r.status);
+    const s = await r.json();
+    misses = 0;
+    put($("all"), s.roll, s.pitch);
+    $("n").textContent = s.n === 1 ? "just you so far" : `average of ${s.n}`;
+    $("all").style.visibility = s.hide ? "hidden" : "visible";
+    if (s.name) $("name").textContent = `You are ${s.name}`;
+    $("say").textContent = !s.ok && !s.name ? "It's full right now. Keep this open." : s.text;
+    document.body.classList.toggle("win", s.win);
+    if (woofs !== null && s.woofs > woofs) {
+      woof();
+      $("bigwoof").classList.remove("show"); void $("bigwoof").offsetWidth; $("bigwoof").classList.add("show");
+      if (navigator.vibrate) navigator.vibrate([90, 60, 90]);
+    }
+    woofs = s.woofs;
+    wait = s.n > 40 ? 2 : 0;  // a big crowd: speak less often
+  } catch { if (++misses > 3) $("say").textContent = "Reconnecting…"; }
+  sending = false;
+}
+
+$("go").addEventListener("click", async () => {
+  woofReady();
+  let denied = false;
+  if (asks) {
+    try { denied = (await DeviceOrientationEvent.requestPermission()) !== "granted"; } catch { denied = true; }
+  }
+  if (started) return;
+  started = true;
+  addEventListener("deviceorientation", read);
+  document.body.classList.add("on");
+  if (denied) $("help").textContent = "Motion is off: drag the orange dot instead. To tilt, scan the code again and tap Allow.";
+  const stayOn = async () => { try { await navigator.wakeLock.request("screen"); } catch {} };
+  stayOn();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) stayOn(); });
+  let beat = 0;
+  setInterval(() => { put($("me"), mine.roll, mine.pitch); if (beat++ % (wait + 1) === 0) send(); }, 130);
+  setTimeout(() => { if (!heard && !denied) $("help").textContent = "Can't feel this phone's tilt: drag the orange dot instead."; }, 1800);
+});
+// no sensor (a laptop, or no permission): drag in the circle
+const drag = (e) => {
+  const b = $("dish").getBoundingClientRect();
+  mine = { roll: clamp((e.clientX - b.left - b.width / 2) / (0.4 * b.width) * MAX), pitch: clamp(-(e.clientY - b.top - b.height / 2) / (0.4 * b.height) * MAX) };
+};
+$("dish").addEventListener("pointerdown", (e) => { if (heard) return; dragging = true; $("dish").setPointerCapture(e.pointerId); drag(e); });
+$("dish").addEventListener("pointermove", (e) => { if (dragging) drag(e); });
+const let_go = () => { if (dragging) { dragging = false; mine = { roll: 0, pitch: 0 }; } };
+$("dish").addEventListener("pointerup", let_go);
+$("dish").addEventListener("pointercancel", let_go);
+</script>
+</body>
+</html>

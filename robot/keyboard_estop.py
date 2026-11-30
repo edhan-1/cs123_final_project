@@ -5,8 +5,10 @@
 
 It publishes /emergency_stop, what the gamepad's right stick publishes: the walking
 controller goes limp at once, even in the middle of a jump, and the robot API relaxes the
-rest. Pupper DROPS. It is weaker than the gamepad: a key typed over Wi-Fi arrives late, or
-not at all if the network is gone, so keep the gamepad e-stop when you have one.
+rest. When crowd/tilt_agent.py's position controllers hold the legs, it takes their stiffness
+away itself, even if that program has died. Pupper DROPS. It is weaker than the gamepad: a key
+typed over Wi-Fi arrives late, or not at all if the network is gone, so keep the gamepad e-stop
+when you have one.
 
 Trigger-happy on purpose: closing the terminal, Ctrl-C or an error stops the robot, too.
 It says NOT READY until something on the robot is listening.
@@ -24,7 +26,7 @@ import tty
 
 import rclpy
 from rclpy.signals import SignalHandlerOptions
-from std_msgs.msg import Empty
+from std_msgs.msg import Empty, Float64MultiArray
 
 TOPIC = "/emergency_stop"
 REPEATS, GAP_S = 5, 0.02  # send it a few times, in case one message is lost
@@ -34,10 +36,13 @@ def main() -> int:
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl-C must stop the robot before ROS ends
     node = rclpy.create_node("keyboard_estop")
     pub = node.create_publisher(Empty, TOPIC, 10)
+    soft = [(node.create_publisher(Float64MultiArray, f"/forward_{k}_controller/commands", 10), [v] * 12) for k, v in (("kp", 0.0), ("kd", 0.1))]
 
     def stop(why: str) -> None:
         for _ in range(REPEATS):
             pub.publish(Empty())
+            for p, values in soft:  # heard only by crowd tilt's controllers, when they are active
+                p.publish(Float64MultiArray(data=values))
             time.sleep(GAP_S)
         try:
             print(f"\r\n*** E-STOP ({why}): sent to {pub.get_subscription_count()} listeners. Pupper drops. ***\r", flush=True)
