@@ -18,6 +18,7 @@
   p { margin: 0; max-width: 28ch; } .soft { color: var(--soft); font-size: 16px; }
   button { font-family: inherit; font-size: 24px; font-weight: 700; line-height: 1; color: #fff; background: var(--me); border: 0; border-radius: 999px; padding: 22px 0; width: min(100%, 320px); }
   button:active { transform: scale(.98); } button:focus-visible { outline: 3px solid var(--all); outline-offset: 3px; }
+  #center { background: none; color: var(--soft); border: 2px solid var(--line); font-size: 17px; padding: 13px 0; width: 170px; } body.win #center { color: #fff; }
   .tray { width: 150px; height: 120px; } .tray .ph { animation: rock 3.2s ease-in-out infinite; transform-origin: 75px 62px; }
   @keyframes rock { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(13deg); } }
   @media (prefers-reduced-motion: reduce) { .tray .ph { animation: none; } }
@@ -47,6 +48,7 @@
   <div id="say" aria-live="polite">Connecting…</div>
   <div id="dish"><div class="dot" id="all"></div><div class="dot" id="me"></div></div>
   <div class="key"><span><b style="background:var(--me)"></b>you</span><span><b style="background:var(--all)"></b><span id="n">everyone</span></span></div>
+  <button id="center">Recenter</button>
   <p class="soft" id="help"></p>
 </main>
 <div id="bigwoof" aria-hidden="true">WOOF</div>
@@ -121,6 +123,7 @@ $("go").addEventListener("click", async () => {
   setInterval(() => { put($("me"), mine.roll, mine.pitch); if (beat++ % (wait + 1) === 0) send(); }, 130);
   setTimeout(() => { if (!heard && !denied) $("help").textContent = "Can't feel this phone's tilt: drag the orange dot instead."; }, 1800);
 });
+$("center").addEventListener("click", () => { zero = null; first = []; mine = { roll: 0, pitch: 0 }; });  // hold it level, and tap
 // no sensor (a laptop, or no permission): drag in the circle
 const drag = (e) => {
   const b = $("dish").getBoundingClientRect();

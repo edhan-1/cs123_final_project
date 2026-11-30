@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 PHONE_MAX_DEG = 30.0  # one phone counts for at most this much, each way (so nobody can shout)
-PUPPER_ROLL_DEG, PUPPER_PITCH_DEG = 14.0, 20.0  # everybody at PHONE_MAX_DEG tilts Pupper this much (body_tilt.py's most)
+PUPPER_ROLL_DEG, PUPPER_PITCH_DEG = 14.0, 20.0  # Pupper tilts as much as the average does, degree for degree, up to this (body_tilt.py's most)
 LEANS = {"small": 0.4, "big": 1.0}  # how much of that (server.py --lean)
 FORGET_S = 1.5  # a phone not heard for this long is gone (locked, left, lost Wi-Fi)
 MAX_PHONES = 150  # more than this can't join
@@ -83,9 +83,9 @@ class Follower:
         dt = 0.0 if self.at is None else min(0.2, max(0.0, now - self.at))
         self.at = now
         follow, most = 1 - math.exp(-dt / SMOOTH_S), SLEW_DEG_S * dt
-        r, p = clamp(roll / PHONE_MAX_DEG, 1.0), clamp(pitch / PHONE_MAX_DEG, 1.0)
-        k = self.share / max(1.0, math.hypot(r, p))  # both at once: no more lean in total, either
-        goal = (PUPPER_ROLL_DEG * r * k, PUPPER_PITCH_DEG * p * k)
+        size = math.hypot(roll / PUPPER_ROLL_DEG, pitch / PUPPER_PITCH_DEG)  # of the biggest lean; both at once count
+        k = min(1.0, self.share / size) if size else 1.0  # past the limit: the same way, but no further
+        goal = (roll * k, pitch * k)
         self.roll += clamp((goal[0] - self.roll) * follow, most)
         self.pitch += clamp((goal[1] - self.pitch) * follow, most)
         return self.roll, self.pitch

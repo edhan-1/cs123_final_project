@@ -101,7 +101,7 @@ class Show:
     def state(self) -> dict:
         scores = sorted(getattr(self.game, "scores", {}).items(), key=lambda s: -s[1])[:5]
         return {"n": self.n, "roll": round(self.roll, 1), "pitch": round(self.pitch, 1), "live": self.live,
-                "out": [round(x, 1) for x in self.out], "robot": self.robot, "link": self.link, "mode": self.mode,
+                "out": [round(x, 1) for x in self.out], "robot": self.robot, "link": self.link, "mode": self.mode, "modes": list(GAMES),
                 "text": self.game.text if self.live else "", "progress": round(self.game.progress, 2) if self.live else 0,
                 "woofs": self.game.woofs, "scores": [[self.crowd.names.get(p, "?"), s] for p, s in scores]}
 

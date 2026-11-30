@@ -63,8 +63,8 @@ check("Pupper leans no more than its biggest lean, whatever they do", biggest <=
 check("and never sudden", fastest <= cr.SLEW_DEG_S + 1e-6, fastest)
 f = cr.Follower()
 for i in range(100):
-    now = f.step(i * 0.05, 15, 0)
-check("it settles on its share of the average", abs(now[0] - 15 * cr.PUPPER_ROLL_DEG / cr.PHONE_MAX_DEG) < 0.01 and now[1] == 0, now)
+    now = f.step(i * 0.05, 9, 0)
+check("it settles on the average, degree for degree", abs(now[0] - 9) < 0.01 and now[1] == 0, now)
 f = cr.Follower(cr.LEANS["small"])
 for i in range(200):
     now = f.step(i * 0.05, 30, 30)
@@ -290,6 +290,8 @@ check("the woof is two barks with a gap, and doesn't clip", loud[0] > 0.05 and l
 
 # ------------------------------------------------------------ the web pages
 async def web_checks() -> None:
+    check("only Average is on offer now", list(sv.GAMES) == ["average"])
+    sv.GAMES.update(copycat=gm.Copycat, sync=gm.Sync)  # the others still work: they come back with one line in games.py
     show = sv.Show("https://example.org/")
     async with TestClient(TestServer(sv.public_app(show))) as phone, TestClient(TestServer(sv.screen_app(show))) as screen:
         path = f"/j/{show.word}"

@@ -360,16 +360,18 @@ People scan a QR code and tilt their phones, and Pupper's body tilts to the aver
 python3 crowd/server.py --tunnel                    # for demos: a real https address, no warnings; nothing moves
 python3 crowd/server.py --tunnel --robot --bark     # the same, and Pupper moves and woofs
 python3 crowd/server.py --self-signed               # no internet: phones on the same Wi-Fi, after a warning
-python3 crowd/test_crowd.py                         # 115 checks; no robot, no ROS
+python3 crowd/test_crowd.py                         # 116 checks; no robot, no ROS
 ```
 
 Or use `pup`, which works from any folder (`pup` alone lists everything): `pup phones` for the phones and
 the screen only, and `pup stack`, `pup estop`, `pup drive`, `pup game` in a terminal each for the robot.
 
 Open http://localhost:8031 (VS Code's Ports tab) on the computer with the projector: it shows the
-QR code, the games, and **Go**, **Level** and **Relax**. Each phone gets a dog's name. The games:
+QR code, and **Go**, **Level** and **Relax**. Each phone gets a dog's name. For now only **Average** is
+on offer (`GAMES` at the end of `crowd/games.py` brings the others back):
 
-- **Average**: Pupper leans to everybody's average.
+- **Average**: Pupper tilts to everybody's average, degree for degree, up to its limit. With one phone,
+  that is that phone's tilt. However the phone is held at Start is level; **Recenter** sets it again.
 - **Copycat**: Pupper strikes a lean (one of 8 ways) and woofs; everybody copies it with their phone
   for 5 s, and the closest one over the last 1.5 s wins the round: its phone turns green and woofs.
   5 rounds, then a champion. Nobody wins a round by being more than 12 degrees off.
@@ -391,8 +393,8 @@ echo "04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281  $HOME/.l
 ```
 
 What keeps it tame: a phone counts for 30 degrees at most, is forgotten after 1.5 s of silence,
-and can only say two numbers; everybody together tilts Pupper 8 degrees forward or back and 6 sideways (`--lean small`) or 20
-and 14 (`--lean big`), slowly; nothing moves before Go; no word from the server for 0.5 s means level.
+and can only say two numbers; Pupper tilts at most 8 degrees forward or back and 6 sideways (`--lean small`) or 20 and 14
+(`--lean big`), and never faster than 15 degrees a second; nothing moves before Go; no word from the server for 0.5 s means level.
 
 **On the robot (`--robot`): never tried on a real one.** The walking policies can't tilt: their
 `/cmd_pose` input was constant in training, and 10 degrees on it moves the original policy's joints

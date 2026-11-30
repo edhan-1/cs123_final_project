@@ -47,7 +47,7 @@ class Average(Game):
     def step(self, now: float, phones: Phones, names: dict[str, str]) -> None:
         n = len(phones)
         self.goal = (sum(t[0] for t in phones.values()) / n, sum(t[1] for t in phones.values()) / n) if n else (0.0, 0.0)
-        self.text = "Pupper leans to everybody's average." if n else "Scan the code to join."
+        self.text = "Scan the code to join." if n == 0 else "Pupper copies your phone." if n == 1 else f"Pupper leans to the average of {n} phones."
 
 
 class Copycat(Game):
@@ -208,4 +208,4 @@ class Sync(Game):
         return out
 
 
-GAMES = {"average": Average, "copycat": Copycat, "sync": Sync}
+GAMES = {"average": Average}  # the modes on offer. For all three: {"average": Average, "copycat": Copycat, "sync": Sync}

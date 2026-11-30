@@ -64,7 +64,7 @@ async function look() {
     $("n").textContent = s.n; $("people").textContent = s.n === 1 ? "phone" : "phones"; $("link").textContent = s.link;
     if (s.link !== shown) { shown = s.link; if (s.link) $("qr").src = "/qr.png?" + encodeURIComponent(s.link); else $("qr").removeAttribute("src"); }
     $("text").textContent = s.text; $("bar").style.width = 100 * s.progress + "%";
-    for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === s.mode);
+    for (const b of document.querySelectorAll("[data-mode]")) { b.classList.toggle("on", b.dataset.mode === s.mode); b.style.display = s.modes.length > 1 && s.modes.includes(b.dataset.mode) ? "" : "none"; }
     $("scores").replaceChildren(...s.scores.map(([name, won]) => Object.assign(document.createElement("li"), { textContent: `${name} ${won}` })));
     if (woofs !== null && s.woofs > woofs) woof();
     woofs = s.woofs;
