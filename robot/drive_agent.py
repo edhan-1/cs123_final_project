@@ -195,6 +195,8 @@ class Driver:
             return "standing (press s before walking)"
         if r.state_now == MOTORS_IDLE:
             return "lying down (press s to stand up)"
+        if r.tricks.get("bamboo") is not None and r.state_now is r.tricks.get("bamboo"):
+            return "bamboo mode: ready"
         if r.state_now is r.tricks.get(HOP_TRICK):
             return "hop mode: ready (space hops; H or S stands up)"
         return f"in {state_name(r.state_now)} (press s to stand up)"
@@ -256,6 +258,8 @@ class Driver:
                     return Result(True, f"{res.message}; it landed turned {turned:+.0f} deg (+ left), "
                                         f"turned back to {off:+.0f} deg (settled)")
                 await self.queue("jumping", jump_and_face_back, trick.total_time + FACE_MAX_S)
+        elif cmd in ("bamboo_on", "bamboo_forward", "bamboo_backward", "bamboo_off"):
+            await self.bamboo_mode(cmd)
         elif cmd in ("hop_on", "hop", "hop_off"):
             await self.hop_mode(cmd)
         elif cmd == "lie":
@@ -265,6 +269,50 @@ class Driver:
             await r.queue("lying down", lambda: r.switch_to(None), 1.0, then=MOTORS_IDLE)
         else:
             say(f"no unknown command: {line.strip()}")
+
+    async def bamboo_mode(self, cmd: str) -> None:
+        r = self.robot
+        trick = r.tricks.get("bamboo")
+        if trick is None:
+            say("no bamboo: trick not loaded")
+            return
+        if r.fallen or self.busy():
+            say("no bamboo: " + self.describe())
+            return
+        if cmd == "bamboo_off":
+            if r.state_now is not trick:
+                say("no bamboo: not in bamboo mode")
+                return
+            self.speed = (0.0, 0.0, 0.0)
+            await self.queue("standing up from bamboo", lambda: r.switch_to(LOCOMOTION_CONTROLLER),
+                             trick.clip_length(trick.exit_clip) + WALK_READY_S)
+            return
+        if self.battery_too_low():
+            say("no bamboo: " + self.battery_too_low())
+            return
+        # No movement queued while a clip plays. Never arm from moving locomotion.
+        if cmd == "bamboo_on":
+            if not self.can_walk() or any(self.speed) or r.now() - self.moved_at < STILL_BEFORE_S:
+                say("no bamboo: stand still first")
+                return
+            self.speed = (0.0, 0.0, 0.0)
+            async def enter() -> Result:
+                res = await r.switch_to(trick.controller)
+                if not res.ok:
+                    return res
+                await r.sleep(trick.play_time + 0.3)
+                return Result(not r.fallen, FELL_MESSAGE if r.fallen else "bamboo ready")
+            await self.queue("getting ready for bamboo", enter, trick.play_time + 0.3, then=trick)
+            return
+        if r.state_now is not trick or r.state_after_queue is not trick:
+            say("no bamboo: enter bamboo mode first")
+            return
+        clip = {"bamboo_forward": "hop_forward", "bamboo_backward": "hop_backward"}[cmd]
+        async def one() -> Result:
+            if r.fallen or r.state_now is not trick or self.battery_too_low():
+                return Result(False, "bamboo no longer ready")
+            return await r.play_clip(trick, clip)
+        await self.queue("bamboo " + clip, one, trick.clip_time_estimate(clip), then=trick)
 
     async def hop_mode(self, cmd: str) -> None:
         """hop_on, hop and hop_off: the hop trick, like the lab's play_trick and interactive_action.

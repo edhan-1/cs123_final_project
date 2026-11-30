@@ -180,6 +180,10 @@ class Controller:
         self.jumped_at = -JUMP_GAP_S
         self.hopped_at = -HOP_GAP_S
         self.pages: set[web.WebSocketResponse] = set()
+        self.bamboo_lock = False
+        self.bamboo_armed = False
+        self.bamboo_exit_at = None
+        self.bamboo_sent = -1e9
 
     def send_all(self, line: str) -> None:
         for a in self.agents:
@@ -194,6 +198,37 @@ class Controller:
             self.held = self.limit(msg["hold"] if msg["hold"] in MOVES else "none", msg.get("source"), now)
             self.held_at = now
         cmd = msg.get("cmd")
+        if cmd == "bamboo_on":
+            if (len(self.agents) == 1 and not self.bamboo_lock
+                    and self.agents[0].state.startswith("standing, ready to walk")
+                    and self.held == "none"):
+                self.bamboo_lock = True
+                self.bamboo_armed = True
+                self.bamboo_exit_at = None
+                self.held = "none"
+                self.send_all("bamboo_on")
+            return
+        if self.bamboo_lock:
+            self.held = "none"
+            ready = self.agents[0].state == "bamboo mode: ready"
+            if cmd in ("bamboo_forward", "bamboo_backward"):
+                if (ready and self.bamboo_armed and self.bamboo_exit_at is None and now - self.bamboo_sent >= 1.5
+                        and now - self.held_at < DEADMAN_S):
+                    self.bamboo_sent = now
+                    self.send_all(cmd)
+            elif cmd == "bamboo_off" and ready:
+                self.bamboo_armed = False
+                self.bamboo_exit_at = now
+                self.send_all(cmd)
+            elif cmd == "stand":
+                self.bamboo_armed = False
+                self.bamboo_exit_at = now
+                self.send_all(cmd)
+            elif cmd in ("stop", "lie"):
+                self.bamboo_armed = False
+                self.bamboo_exit_at = None
+                self.send_all(cmd)
+            return
         if cmd in COMMANDS:
             if cmd == "jump":
                 if now - self.jumped_at < JUMP_GAP_S:
@@ -220,6 +255,8 @@ class Controller:
         return hold
 
     def doing(self) -> tuple[float, float, float, str]:
+        if self.bamboo_lock:
+            return 0.0, 0.0, 0.0, "bamboo mode: manual hops only"
         if self.held in MOVES and time.monotonic() - self.held_at < DEADMAN_S:
             return MOVES[self.held]
         if self.hands_spent:
@@ -236,7 +273,15 @@ class Controller:
     async def show_status(self) -> None:
         """Five times a second: every robot's state and battery to every open page."""
         while True:
-            status = json.dumps({"doing": self.doing()[3], "robots": [a.as_dict() for a in self.agents]})
+            if (self.bamboo_lock and self.bamboo_exit_at is not None
+                    and time.monotonic() - self.bamboo_exit_at >= 1.0
+                    and self.agents[0].state.startswith("standing, ready to walk")):
+                self.bamboo_lock = False
+                self.bamboo_armed = False
+                self.bamboo_exit_at = None
+                self.held = "none"
+            status = json.dumps({"doing": self.doing()[3], "robots": [a.as_dict() for a in self.agents],
+                                 "bamboo": self.bamboo_lock, "bamboo_armed": self.bamboo_armed, "bamboo_solo": len(self.agents) == 1})
             for ws in list(self.pages):
                 try:
                     await ws.send_str(status)
@@ -353,6 +398,8 @@ async def socket_handler(request: web.Request) -> web.WebSocketResponse:
         ctl.pages.discard(ws)
         if not ctl.pages:  # the last page closed: stand still now, not after the deadman
             ctl.held = "none"
+            ctl.bamboo_armed = False
+            ctl.bamboo_exit_at = None
             ctl.send_all("stop")
     return ws
 

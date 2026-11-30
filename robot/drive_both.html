@@ -123,6 +123,9 @@
       <button data-cmd="lie">Lie down<kbd>L</kbd></button>
       <button id="hopBtn" aria-pressed="false">Hop mode: off<kbd>H</kbd></button>
       <button id="loopBtn" aria-pressed="false">Loop jumps: off<kbd>O</kbd></button>
+      <button id="bambooBtn" disabled style="grid-column:1/-1">Bamboo mode: off<kbd>M</kbd></button>
+      <button id="bambooBack" disabled>Hop backward</button>
+      <button id="bambooForward" disabled>Hop forward</button>
       <button data-cmd="stop" id="stop">STOP <span style="font-weight:400;font-size:13px">(X or Esc)</span></button>
     </div>
     <p id="loopWhy" style="color: var(--muted); font-size: 13px; margin: 8px 0 0; min-height: 1em;"></p>
@@ -224,6 +227,7 @@ const keyOf = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];  // Q and q alike
 const held = [];  // the arrows held now, newest last: the newest one counts
 let ws = null;
 let handHold = "none", handAt = -1e9;  // the hands' key (hands.js), and when they last said it
+let bambooMode = false;
 let hopMode = false;  // hop mode: space hops; no walking, no hand control
 let ropeMode = false;  // jump rope mode: the camera times the hops (or jumps)
 let lastStatus = null;  // the robots' last status (render), for checks before J
@@ -247,7 +251,7 @@ function connect() {
 }
 function send(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
 function sendHold() {
-  if (hopMode) return send({ hold: "none", source: "keys" });  // no walking in hop mode
+  if (bambooMode || hopMode) return send({ hold: "none", source: "keys" });  // no walking in hop mode
   if (held.length) return send({ hold: held.at(-1), source: "keys" });  // keys win over hands
   const hands = performance.now() - handAt < HAND_STALE_MS ? handHold : "none";
   send({ hold: hands, source: hands === "none" ? "keys" : "hands" });
@@ -273,6 +277,20 @@ function render(status) {
     document.getElementById("ropePrompt").textContent = `Hop mode refused: ${status.robots[0].last.replace(/^no hop mode: /, "")}`;
   }
   lastStatus = status;
+  if (bambooMode !== Boolean(status.bamboo)) {
+    bambooMode = Boolean(status.bamboo);
+    if (looping) setLoop(false);
+    if (ropeMode) setRopeMode(false);
+    if (hopMode) setHopMode(false);
+    handHold = "none";
+    releaseAll();
+  }
+  const bReady = bambooMode && status.bamboo_armed && status.robots.length === 1 && status.robots[0].state === "bamboo mode: ready";
+  const b = document.getElementById("bambooBtn");
+  b.disabled = !status.bamboo_solo || (!bambooMode && (hopMode || ropeMode || looping || !status.robots[0]?.state.startsWith("standing, ready to walk")));
+  b.firstChild.textContent = bambooMode ? "Bamboo mode: on (M exits when ready; S recovers)" : "Bamboo mode: off";
+  document.getElementById("bambooBack").disabled = !bReady;
+  document.getElementById("bambooForward").disabled = !bReady;
   // jump rope mode on and a robot refusing its hops or jumps: say why in the jump rope panel
   const refusing = ropeMode && status.robots.find((r, i) => ropeAskedLast && r.last !== ropeAskedLast[i]
     && /^no (jump|hop)\b/.test(r.last) && !/NOT CONNECTED/.test(r.state));
@@ -288,6 +306,7 @@ let looping = false, loopSentAt = -1e9, loopLastSaid = null;
 const LOOP_GAP_MS = { jump: 2200, hop: 500 };  // at least this between sends (the Pi: a jump per 2 s, a hop per 0.35 s)
 const READY = { jump: /^standing, ready to walk/, hop: /^hop mode: ready/ };
 function setLoop(on, why = "") {
+  if (on && bambooMode) return;
   looping = on;
   const btn = document.getElementById("loopBtn");
   btn.setAttribute("aria-pressed", String(on));
@@ -344,7 +363,7 @@ function el(tag, cls = "", text = "") {
 // ---------------------------------------------------------------- holding and pressing
 function press(dir) {
   if (looping) setLoop(false, "Loop stopped: you're driving.");
-  if (hopMode) return;  // no walking in hop mode
+  if (bambooMode || hopMode) return;  // no walking in clip modes
   if (!held.includes(dir)) held.push(dir);
   sendHold();
   showHeld();
@@ -363,7 +382,7 @@ function showHeld() {
 // What hands.js calls: the hands' key, many times a second, and a command (the jump).
 window.drive = {
   setHandHold(hold) { if (hold !== handHold) { handHold = hold; showHeld(); } handAt = performance.now(); },
-  command: (cmd) => { if (!hopMode) command(cmd); },  // no hand control in hop mode
+  command: (cmd) => { if (!bambooMode && !hopMode) command(cmd); },  // no hand control in hop mode
   sendLog(payload) { send({ rope_log: payload }); },  // rope_cam.js, while recording
   ropeHop() {  // rope_cam.js: the rope reaches the bottom in "Hop this early" seconds
     if (!ropeMode || hopMode !== (ropeWith === "hop")) return;  // the hop needs hop mode; the jump, standing
@@ -378,6 +397,7 @@ window.drive = {
   },
 };
 function command(cmd) {
+  if (bambooMode && !["stand", "lie", "stop"].includes(cmd)) return;
   if (looping) setLoop(false);  // any command of yours ends the loop
   if (cmd === "jump" && hopMode) cmd = "hop";  // in hop mode, space and the button hop
   if (cmd === "stand" || cmd === "lie") setHopMode(false);  // both leave hop mode (stand_up plays first)
@@ -402,6 +422,7 @@ function setRopeMode(on) {
   btn.textContent = on ? "Jump rope: on (J)" : "Jump rope: off (J)";
 }
 function toggleRope() {
+  if (bambooMode) return;
   if (looping) setLoop(false);
   // a robot standing but not yet ready (it says "press s"): J would only be refused
   const notReady = !ropeMode && lastStatus?.robots.find((r) => /press s/.test(r.state) && !/NOT CONNECTED/.test(r.state));
@@ -419,6 +440,7 @@ function toggleRope() {
   setRopeMode(!ropeMode);
 }
 function toggleHop() {
+  if (bambooMode) return;
   if (looping) setLoop(false);
   const on = !hopMode;
   hopAskedLast = lastStatus ? lastStatus.robots.map((r) => r.last) : null;
@@ -426,7 +448,25 @@ function toggleHop() {
   send({ cmd: on ? "hop_on" : "hop_off" });
 }
 
+function bambooHop(cmd) {
+  if (!bambooMode || !lastStatus?.bamboo_armed || document.hidden || !document.hasFocus()) return;
+  if (lastStatus?.robots.length !== 1 || lastStatus.robots[0].state !== "bamboo mode: ready") return;
+  send({cmd});
+}
+function toggleBamboo() {
+  if (!lastStatus?.bamboo_solo || document.getElementById("bambooBtn").disabled) return;
+  if (bambooMode) { send({cmd:"bamboo_off"}); return; }
+  if (hopMode || ropeMode || looping) return;
+  handHold = "none"; releaseAll(); send({cmd:"bamboo_on"});
+}
 addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() === "m") { e.preventDefault(); if (!e.repeat) toggleBamboo(); return; }
+  if (bambooMode && keyOf(e)) {
+    e.preventDefault();
+    if (!e.repeat && e.key === "ArrowUp") bambooHop("bamboo_forward");
+    if (!e.repeat && e.key === "ArrowDown") bambooHop("bamboo_backward");
+    return;
+  }
   if (keyOf(e)) { e.preventDefault(); press(keyOf(e)); return; }
   const k = e.key.toLowerCase();
   if (e.key === " ") { e.preventDefault(); if (!e.repeat) command("jump"); }
@@ -453,6 +493,9 @@ document.querySelectorAll("[data-hold]").forEach((b) => {
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => release(b.dataset.hold));
 });
 document.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => command(b.dataset.cmd)));
+document.getElementById("bambooBtn").addEventListener("click", toggleBamboo);
+document.getElementById("bambooForward").addEventListener("click", () => bambooHop("bamboo_forward"));
+document.getElementById("bambooBack").addEventListener("click", () => bambooHop("bamboo_backward"));
 document.getElementById("hopBtn").addEventListener("click", toggleHop);
 document.getElementById("loopBtn").addEventListener("click", () => setLoop(!looping));
 document.getElementById("ropeBtn").addEventListener("click", toggleRope);

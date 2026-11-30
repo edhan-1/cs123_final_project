@@ -1,0 +1,18 @@
+# bamboo: fetched with get_trick.py. Edit the description -- it is what Gemini reads
+# when deciding whether to play this trick.
+description: TODO describe what the robot does in bamboo.
+type: policy
+policy: policy.json
+start_pose: standing
+end_pose: standing
+max_body_angle_deg: 60   # the tilt e-stop while the trick plays
+# This policy has clips. Name the ones Gemini may ask for while the trick runs,
+# and the clip that returns to standing (played before any other motion):
+# actions:
+#   get_ready: TODO what this clip does
+#   ready: TODO what this clip does
+#   hop_forward: TODO what this clip does
+#   hop_backward: TODO what this clip does
+#   stand_up: TODO what this clip does
+# exit_clip: <clip>
+# end_pose: <the pose the looping clip holds>
