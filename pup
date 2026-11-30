@@ -28,6 +28,7 @@ case "$what" in
     python3 robot/drive_both.py $who --demo "$@" ;;
   phones) exec python3 robot/drive_both.py --solo --phones "$@" ;;
   check)  exec python3 robot/preflight.py ;;
+  setup)  exec python3 robot/setup_check.py ;;
   stop)   pkill -INT -f "[c]rowd/server.py"; pkill -INT -f "[d]rive_both.py"; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[c]rowd/tilt_agent.py" >/dev/null || break; sleep 1; done
           exec robot/stop.sh ;;
   drive)  exec python3 robot/drive_both.py --solo "$@" ;;
@@ -42,6 +43,7 @@ pup stop           everything off
 
 pup phones         the same page without a robot: nothing moves
 pup check          is the robot OK to use?
+pup setup          has this Pupper got everything? (run it once on each)
 (for building: pup stack, drive, both, estop, release)
 H
   ;;

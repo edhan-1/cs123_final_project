@@ -528,7 +528,8 @@ python3 crowd/test_crowd.py                         # 120 checks; no robot, no R
 (`robot/preflight.py`) and opens one page, with the QR code up in about 10 s while the robot starts behind it
 (about 40 s the first time: it loads one policy after another; the robot stays on afterwards, so the next
 start takes a few seconds). Ctrl-C: Pupper levels and lies down. `pup stop` turns everything off. With two
-Puppers, `pup demo two NAME` (the other one's ssh name). `pup phones` is the page without a robot.
+Puppers, on pupper2: `pup demo two` (it reaches pupper1 by ssh). On a new Pupper, run `./pup setup` once: it says what
+git doesn't carry (trained tricks, cloudflared). `pup phones` is the page without a robot.
 
 The page has tabs: **Move Pupper**, **Drive and moves**, **Jump rope** and **Hands** (hand control of one or two
 Puppers), and always, at the bottom, Stand up, STOP, Lie down and **E-STOP** (or Backspace; every robot on the
