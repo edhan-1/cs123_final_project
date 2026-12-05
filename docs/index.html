@@ -43,7 +43,9 @@
   .slides { position: relative; aspect-ratio: 16 / 9.4; margin: 18px 0 8px; }
   .slides iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid #ddd; border-radius: 6px; }
   .center { text-align: center; }
+  .flow { text-align: center; font-weight: 600; color: #444; background: #f6f6f6; padding: 10px; border-radius: 6px; }
 
+  .hero img { width: 100%; display: block; border-radius: 6px; }
   video, .ph { width: 100%; display: block; border-radius: 6px; background: #000; }
   .ph { aspect-ratio: 16 / 9; display: grid; place-items: center; color: #aaa; background: #f2f2f2; font-size: 15px; }
   figure { margin: 22px 0 26px; }
@@ -90,11 +92,14 @@
     <a href="https://github.com/edhan-1/cs123_final_project/blob/main/training/hop_trick.ipynb">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14Z"/></svg>
       Training notebook</a>
+    <a href="https://github.com/edhan-1/cs123_final_project/tree/main/watch">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6l1-4h4l1 4M9 18l1 4h4l1-4M12 10v2l1 1"/></svg>
+      RopeWatch app</a>
   </div>
 
-  <figure id="videos">
-    <video src="media/hero.mp4" poster="media/hero.jpg" autoplay muted loop playsinline controls></video>
-    <figcaption>A Pupper hops a rope with a hop we trained in simulation, two Puppers follow one person's hand signals, and a Pupper leans to the tilt of a phone.</figcaption>
+  <figure class="hero">
+    <img src="media/hero.jpg" alt="A Pupper robot in mid-air, hopping over a jump rope">
+    <figcaption>Pupper clearing a jump rope, using a hop we trained in simulation.</figcaption>
   </figure>
 
   <h2>Overview</h2>
@@ -114,7 +119,7 @@
   <p>All three run from one command and one browser page.</p>
 
   <!-- ===================== Lesson 1 ===================== -->
-  <div class="lesson">Lesson 1</div>
+  <div class="lesson" id="videos">Lesson 1</div>
   <h2>Hand signals</h2>
   <figure>
     <video src="media/hands.mp4" poster="media/hands.jpg" muted loop playsinline controls preload="metadata"></video>
@@ -149,10 +154,25 @@
   <p>
     Jumping rope is all timing. The page plays a beat and the turner lands the rope on it, while Pupper
     starts each hop a moment early so it is in the air as the rope passes. The turner's motion is tracked
-    by an iPhone or Apple Watch on the wrist (or by the webcam following a strip of blue tape), and it can
+    by our RopeWatch app on the wrist (or by the webcam following a strip of blue tape), and it can
     cancel hops if the rope stops, but never adds one. Replaying a real recording, the predicted hop times
     landed within 0.04 s of the rope's lowest point.
   </p>
+  <h3>RopeWatch: feeling the rope from the wrist</h3>
+  <p>
+    A camera loses the turner's wrist easily, so we also built <b>RopeWatch</b>, a small Apple Watch and
+    iPhone app. The watch on the turning wrist measures the wrist's upward acceleration 50 times a second
+    and passes it through the iPhone, over Wi-Fi, to the robot. Going round a circle, the hand's
+    acceleration points straight up at the bottom of every turn, so each peak marks the moment the rope
+    hits the floor, with no camera and no calibration. No watch? The iPhone app can send the phone's own
+    motion instead, taped to the rope handle.
+  </p>
+  <p class="flow">Apple Watch &rarr; iPhone (Bluetooth) &rarr; robot (Wi-Fi) &rarr; hop timing on the page</p>
+  <p>
+    The robot accepts only this motion data, and only with a secret token, so the app can't drive Pupper.
+    Source and build steps are in <a href="https://github.com/edhan-1/cs123_final_project/tree/main/watch">watch/</a>.
+  </p>
+
   <h3>Training a hop that leaves the ground</h3>
   <p>
     The course's jump rises 7–8 cm, but it takes 0.75 s from crouch to still and lands tilted 15–23°.
