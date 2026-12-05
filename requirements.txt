@@ -1,0 +1,11 @@
+# Python packages for the demo (pup demo, drive_both.py, crowd/server.py).
+# Install on each Pupper:   pip install -r requirements.txt
+#
+# Not installed by pip (see the README's "Installation"):
+#   - ROS 2 Jazzy and the Pupper v3 stack (pupperv3-monorepo): rclpy, sensor_msgs, std_msgs, ...
+#   - gemini_pupper next to this repo: the robot API and the trained tricks
+#   - cloudflared, for the crowd's QR code over the internet (./pup setup checks for it)
+
+aiohttp>=3.9          # the web page, its WebSocket, and the phones' server
+numpy>=1.24           # IMU math, the crowd's tilt and the jump rope timing
+opencv-python>=4.8    # the QR code for Crowd control (needs cv2.QRCodeEncoder)

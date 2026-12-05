@@ -10,3 +10,5 @@ training/pupper_mjlab_dev/
 *.mp4
 # The TA's course page about the private repo above (course material, not ours to publish)
 training/Pupper Default Gait (Copy).html
+# ...except the website's own (small, compressed) videos
+!docs/media/*.mp4
