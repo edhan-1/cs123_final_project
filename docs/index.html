@@ -3,658 +3,261 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puppers, Together · CS 123 Final Project</title>
-<meta name="description" content="Two Pupper quadruped robots steered by hand gestures, jumping rope to a beat, and leaned by a crowd of phones. Stanford CS 123, Fall 2026.">
-<meta property="og:title" content="Puppers, Together">
-<meta property="og:description" content="Hand gestures, jump rope and crowd control for two quadruped robots. Stanford CS 123 final project.">
+<title>Pupper School · CS 123 Final Project</title>
+<meta name="description" content="Pupper School: teaching quadruped robots to work with each other, and with us. Hand-signal control of two Puppers, a jump-rope hop trained in simulation, and crowd control from a room of phones. Stanford CS 123, Fall 2026.">
+<meta property="og:title" content="Pupper School">
+<meta property="og:description" content="Teaching robots to work with each other, and with us. Stanford CS 123 final project.">
 <meta property="og:image" content="media/hero.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --ink: #14161a;
-    --ink-2: #4a505a;
-    --ink-3: #7a818c;
-    --paper: #fbfaf7;
-    --card: #ffffff;
-    --line: #e7e4dd;
-    --accent: #e4572e;      /* hands */
-    --accent-2: #2f7dd1;    /* jump rope */
-    --accent-3: #1f9e6e;    /* crowd */
-    --radius: 16px;
-    --max: 1080px;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
   body {
-    margin: 0; background: var(--paper); color: var(--ink);
-    font: 17px/1.65 Inter, system-ui, -apple-system, sans-serif;
-    -webkit-font-smoothing: antialiased;
+    margin: 0; background: #fff; color: #222;
+    font: 18px/1.6 "Source Sans 3", "Helvetica Neue", Arial, sans-serif;
   }
-  a { color: inherit; }
-  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
-  code, .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .86em; }
+  .col { max-width: 880px; margin: 0 auto; padding: 0 22px; }
+  a { color: #1a5fb4; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  h1, h2, h3 { font-family: "Source Serif 4", Georgia, serif; font-weight: 700; color: #111; }
+  h1 { font-size: 52px; line-height: 1.1; margin: 64px 0 8px; text-align: center; }
+  .subtitle { font-family: "Source Serif 4", Georgia, serif; font-size: 25px; text-align: center; color: #444; margin: 0 0 26px; }
+  .authors { text-align: center; font-size: 20px; margin-bottom: 4px; }
+  .authors span + span::before { content: ""; display: inline-block; width: 26px; }
+  .affil { text-align: center; color: #666; margin-bottom: 22px; }
+  .links { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 36px; }
+  .links a {
+    display: inline-flex; align-items: center; gap: 7px; background: #363636; color: #fff;
+    padding: 7px 18px; border-radius: 22px; font-size: 16px;
+  }
+  .links a:hover { background: #111; text-decoration: none; }
+  .links svg { width: 17px; height: 17px; }
 
-  /* nav */
-  nav {
-    position: sticky; top: 0; z-index: 10;
-    background: rgba(251,250,247,.86); backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
-  }
-  nav .wrap { display: flex; align-items: center; gap: 28px; height: 58px; }
-  nav .brand { font-weight: 800; letter-spacing: -.01em; text-decoration: none; margin-right: auto; }
-  nav a.link { text-decoration: none; color: var(--ink-2); font-size: 15px; font-weight: 500; }
-  nav a.link:hover { color: var(--ink); }
-  @media (max-width: 720px) { nav a.link { display: none; } }
+  h2 { font-size: 30px; margin: 64px 0 14px; text-align: center; }
+  h3 { font-size: 21px; margin: 28px 0 8px; }
+  .lesson { text-align: center; text-transform: uppercase; letter-spacing: .12em; font-size: 14px; color: #888; margin: 72px 0 -8px; }
+  p { margin: 0 0 14px; }
+  .abstract { text-align: justify; }
 
-  /* hero */
-  header.hero { padding: 72px 0 32px; text-align: center; }
-  .eyebrow {
-    display: inline-block; font-size: 13px; font-weight: 600; letter-spacing: .08em;
-    text-transform: uppercase; color: var(--ink-3); margin-bottom: 18px;
-  }
-  h1 {
-    font-size: clamp(42px, 7vw, 76px); line-height: 1.02; letter-spacing: -.035em;
-    margin: 0 0 20px; font-weight: 800;
-  }
-  h1 .grad {
-    background: linear-gradient(90deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-  }
-  .lede { font-size: clamp(18px, 2.2vw, 22px); color: var(--ink-2); max-width: 760px; margin: 0 auto 26px; }
-  .authors { font-size: 17px; margin-bottom: 6px; }
-  .authors a { text-decoration: none; font-weight: 600; border-bottom: 2px solid var(--line); }
-  .authors a:hover { border-color: var(--ink); }
-  .authors span.sep { color: var(--ink-3); margin: 0 10px; }
-  .affil { color: var(--ink-3); font-size: 15px; margin-bottom: 28px; }
-  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px;
-    border-radius: 999px; background: var(--ink); color: #fff; text-decoration: none;
-    font-weight: 600; font-size: 15px; transition: transform .15s ease, opacity .15s;
-  }
-  .btn:hover { transform: translateY(-1px); opacity: .9; }
-  .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); }
-  .btn svg { width: 18px; height: 18px; }
+  video, .ph { width: 100%; display: block; border-radius: 6px; background: #000; }
+  .ph { aspect-ratio: 16 / 9; display: grid; place-items: center; color: #aaa; background: #f2f2f2; font-size: 15px; }
+  figure { margin: 22px 0 26px; }
+  figcaption { font-size: 15.5px; color: #555; margin-top: 8px; }
+  figcaption b { color: #222; }
 
-  /* media slots */
-  .media {
-    position: relative; border-radius: var(--radius); overflow: hidden;
-    background: #111; aspect-ratio: 16 / 9; box-shadow: 0 20px 50px -24px rgba(0,0,0,.35);
-  }
-  .media video, .media img, .media iframe { width: 100%; height: 100%; object-fit: cover; display: block; border: 0; }
-  .media.tall { aspect-ratio: 4 / 5; }
-  .placeholder {
-    position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
-    background:
-      repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 12px, transparent 12px 24px),
-      linear-gradient(135deg, #1d2128, #2a2f38);
-    color: #c9ced6; padding: 24px; font-size: 14px;
-  }
-  .placeholder b { display: block; color: #fff; font-size: 16px; margin-bottom: 4px; }
-  .placeholder .mono { color: #9aa3ae; }
-  .hero-media { margin: 48px auto 0; max-width: 980px; }
-  figcaption { color: var(--ink-3); font-size: 14px; margin-top: 10px; text-align: center; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 22px; font-size: 16.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
+  th { font-weight: 600; border-bottom: 2px solid #bbb; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  tr.good td { background: #f3f8f1; }
 
-  /* sections */
-  section { padding: 88px 0; }
-  section + section { border-top: 1px solid var(--line); }
-  h2 { font-size: clamp(30px, 4vw, 42px); letter-spacing: -.025em; line-height: 1.1; margin: 0 0 18px; font-weight: 800; }
-  h3 { font-size: 22px; letter-spacing: -.01em; margin: 0 0 10px; }
-  .kicker { font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 12px; }
-  .center { text-align: center; }
-  .narrow { max-width: 760px; margin-left: auto; margin-right: auto; }
-  p { margin: 0 0 16px; }
-  .muted { color: var(--ink-2); }
+  ul { padding-left: 22px; margin: 0 0 14px; }
+  li { margin-bottom: 6px; }
+  .diagram { margin: 24px 0 8px; overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 680px; height: auto; }
 
-  /* tl;dr cards */
-  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 40px; }
-  @media (max-width: 860px) { .modes { grid-template-columns: 1fr; } }
-  .mode {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 26px; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease;
-  }
-  .mode:hover { transform: translateY(-3px); box-shadow: 0 14px 30px -18px rgba(0,0,0,.3); }
-  .mode .icon {
-    width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
-    font-size: 22px; margin-bottom: 16px;
-  }
-  .mode p { color: var(--ink-2); font-size: 15.5px; margin: 0; }
+  .team { display: flex; justify-content: center; gap: 56px; flex-wrap: wrap; margin: 22px 0 10px; text-align: center; }
+  .team img { width: 132px; height: 132px; object-fit: cover; border-radius: 50%; display: block; margin: 0 auto 10px; }
+  .team .name { font-size: 19px; font-weight: 600; }
+  .team .where { color: #666; font-size: 15.5px; }
 
-  /* feature rows */
-  .feature { display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; align-items: center; }
-  .feature.flip > .feature-media { order: 2; }
-  @media (max-width: 860px) {
-    .feature { grid-template-columns: 1fr; gap: 28px; }
-    .feature.flip > .feature-media { order: 0; }
-  }
-  .bullets { list-style: none; padding: 0; margin: 20px 0 0; }
-  .bullets li { position: relative; padding-left: 26px; margin-bottom: 10px; color: var(--ink-2); }
-  .bullets li::before {
-    content: ""; position: absolute; left: 0; top: .62em; width: 10px; height: 10px;
-    border-radius: 3px; background: var(--c, var(--ink));
-  }
-  .bullets b { color: var(--ink); }
-  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-  .stat {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 10px 14px; font-size: 13px; color: var(--ink-2); line-height: 1.3;
-  }
-  .stat b { display: block; font-size: 20px; color: var(--ink); letter-spacing: -.01em; }
-  .sub-media { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
-
-  /* gesture table */
-  .gestures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 44px; }
-  @media (max-width: 860px) { .gestures { grid-template-columns: repeat(2, 1fr); } }
-  .gesture { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; font-size: 14.5px; }
-  .gesture .g { font-size: 28px; margin-bottom: 8px; }
-  .gesture b { display: block; margin-bottom: 2px; }
-  .gesture span { color: var(--ink-2); }
-
-  /* hop timeline */
-  .timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 44px; position: relative; }
-  @media (max-width: 860px) { .timeline { grid-template-columns: 1fr; } }
-  .step { padding: 0 18px 0 0; position: relative; }
-  .step .dot {
-    width: 16px; height: 16px; border-radius: 50%; background: var(--paper);
-    border: 3px solid var(--ink-3); margin-bottom: 14px; position: relative; z-index: 1;
-  }
-  .step.win .dot { border-color: var(--accent-2); background: var(--accent-2); }
-  .timeline::before {
-    content: ""; position: absolute; left: 8px; right: 8px; top: 7px; height: 2px; background: var(--line);
-  }
-  @media (max-width: 860px) { .timeline::before { display: none; } .step { margin-bottom: 22px; } }
-  .step h4 { margin: 0 0 6px; font-size: 16px; }
-  .step p { font-size: 14.5px; color: var(--ink-2); margin: 0; }
-  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
-  .tag.fail { background: #fde8e3; color: #b23a1a; }
-  .tag.ok { background: #e3effc; color: #1d5ea6; }
-
-  /* architecture */
-  .arch {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 28px; margin-top: 36px; overflow-x: auto;
-  }
-  .arch svg { display: block; margin: 0 auto; min-width: 760px; max-width: 100%; height: auto; }
-  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 36px; }
-  @media (max-width: 860px) { .pillars { grid-template-columns: 1fr; } }
-  .pillar h3 { font-size: 18px; }
-  .pillar p { color: var(--ink-2); font-size: 15.5px; }
-
-  /* safety band */
-  .band { background: var(--ink); color: #e9ebee; }
-  .band h2 { color: #fff; }
-  .band .muted { color: #aab1bb; }
-  .safety { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 36px; }
-  @media (max-width: 860px) { .safety { grid-template-columns: repeat(2, 1fr); } }
-  .safety div { border: 1px solid #2c313a; border-radius: 14px; padding: 18px; }
-  .safety b { display: block; font-size: 28px; color: #fff; letter-spacing: -.02em; }
-  .safety span { font-size: 14px; color: #aab1bb; }
-
-  /* gallery */
-  .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 36px; }
-  @media (max-width: 860px) { .gallery { grid-template-columns: 1fr 1fr; } }
-  .gallery .media { aspect-ratio: 4 / 3; box-shadow: none; }
-
-  /* team */
-  .team { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 260px)); gap: 22px; margin-top: 40px; justify-content: center; }
-  .person { text-align: center; }
-  .avatar {
-    width: 148px; height: 148px; border-radius: 50%; margin: 0 auto 16px; overflow: hidden;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    display: grid; place-items: center; color: #fff; font-size: 46px; font-weight: 800;
-    box-shadow: 0 10px 30px -14px rgba(0,0,0,.4);
-  }
-  .avatar img { width: 100%; height: 100%; object-fit: cover; }
-  .person h3 { font-size: 19px; margin-bottom: 2px; }
-  .person .role { color: var(--ink-2); font-size: 14.5px; margin-bottom: 10px; }
-  .socials { display: flex; justify-content: center; gap: 10px; }
-  .socials a {
-    width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line);
-    display: grid; place-items: center; background: var(--card); transition: background .15s;
-  }
-  .socials a:hover { background: #f0eee9; }
-  .socials svg { width: 17px; height: 17px; }
-
-  footer { padding: 48px 0 64px; color: var(--ink-3); font-size: 14px; text-align: center; border-top: 1px solid var(--line); }
-  footer a { color: var(--ink-2); }
-
-  .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity .6s ease, transform .6s ease; }
-  .js .reveal.in { opacity: 1; transform: none; }
-  @media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; transform: none; transition: none; } }
+  pre { background: #f6f6f6; padding: 14px 16px; border-radius: 6px; font-size: 14px; overflow-x: auto; }
+  footer { margin: 72px 0 48px; padding-top: 20px; border-top: 1px solid #e3e3e3; color: #777; font-size: 15px; text-align: center; }
 </style>
 </head>
 <body>
+<div class="col">
 
-<nav>
-  <div class="wrap">
-    <a class="brand" href="#top">🐾 Puppers, Together</a>
-    <a class="link" href="#hands">Hands</a>
-    <a class="link" href="#jump-rope">Jump rope</a>
-    <a class="link" href="#crowd">Crowd</a>
-    <a class="link" href="#how">How it works</a>
-    <a class="link" href="#team">Team</a>
+  <h1>Pupper School</h1>
+  <p class="subtitle">Teaching robots to work with each other, and with us</p>
+  <div class="authors"><span>Edward Han</span><span>Bo Hou</span><span>Keshav Narang</span></div>
+  <div class="affil">Stanford University · CS 123, Fall 2026</div>
+  <div class="links">
+    <a href="https://github.com/edhan-1/cs123_final_project">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+      Code</a>
+    <a href="#videos">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      Videos</a>
+    <a href="https://github.com/edhan-1/cs123_final_project/blob/main/training/hop_trick.ipynb">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14Z"/></svg>
+      Training notebook</a>
   </div>
-</nav>
 
-<!-- =====================================================================
-     HOW TO ADD YOUR MEDIA
-     Put files in docs/media/ with the names used below (data-video / data-img).
-     A missing file shows a grey placeholder that names the file it wants.
-     For a YouTube video instead, use data-youtube="VIDEO_ID".
-     ===================================================================== -->
+  <figure id="videos">
+    <video src="media/hero.mp4" poster="media/hero.jpg" autoplay muted loop playsinline controls></video>
+    <figcaption>Three lessons: two Puppers follow one person's hand signals, a Pupper hops a rope with a hop we trained in simulation, and a Pupper leans to the tilt of a phone.</figcaption>
+  </figure>
 
-<header class="hero" id="top">
-  <div class="wrap">
-    <div class="eyebrow">Stanford CS 123 · Fall 2026 · Final Project</div>
-    <h1>Puppers, <span class="grad">Together</span></h1>
-    <p class="lede">
-      Two quadruped robots you can steer with your <b>hands</b>, that <b>jump rope</b> to a beat,
-      and that a whole <b>room of phones</b> can lean and walk, all from one browser page.
-    </p>
-    <div class="authors">
-      <a href="#team">Keshav Narang</a><span class="sep">·</span><a href="#team">Ed Han</a>
-    </div>
-    <div class="affil">Stanford University</div>
-    <div class="buttons">
-      <a class="btn" href="https://github.com/edhan-1/cs123_final_project">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
-        Code
-      </a>
-      <a class="btn ghost" href="#video">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-        Video
-      </a>
-      <a class="btn ghost" href="https://github.com/edhan-1/cs123_final_project/blob/main/docs/operating-guide.md">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
-        Docs
-      </a>
-    </div>
+  <h2>Overview</h2>
+  <p class="abstract">
+    Most robot dogs are driven one at a time, by one person, with a gamepad. We wanted Pupper to work
+    with other robots and with a whole room of people. Pupper School runs it like a dog's training
+    course, in three lessons. In <b>lesson one</b>, two Puppers obey hand signals from a laptop webcam:
+    they come together, back apart, circle each other face to face, and jump on a fist. In
+    <b>lesson two</b>, a Pupper learns a trick, jumping rope. The course's jump was too slow for it, so we
+    trained a new hop with reinforcement learning, which took four versions to get off the ground.
+    In <b>lesson three</b>, the audience becomes the trainer: everyone scans a QR code, and Pupper leans to
+    the average tilt of every phone in the room. Its walking policy was never trained to lean, so we wrote
+    a controller that plants the feet and tilts the body. All three run from one command and one
+    browser page.
+  </p>
 
-    <figure class="hero-media" id="video">
-      <div class="media" data-video="media/hero.mp4" data-poster="media/hero.jpg" data-label="Main demo video (all three modes, ~1-2 min)"></div>
-    </figure>
+  <!-- ===================== Lesson 1 ===================== -->
+  <div class="lesson">Lesson 1</div>
+  <h2>Hand signals</h2>
+  <figure>
+    <video src="media/hands.mp4" poster="media/hands.jpg" muted loop playsinline controls preload="metadata"></video>
+    <figcaption><b>Two Puppers, one trainer.</b> Both robots get the same command at the same moment, so they move as a pair.</figcaption>
+  </figure>
+  <p>
+    The laptop's webcam runs Google's MediaPipe hand tracker in the browser, so no video ever leaves the
+    laptop. The trainer holds both hands up once to set a start pose, and every signal is measured from it.
+    A controller on one Pupper sends each command to both robots at once, 20 times a second.
+  </p>
+  <table>
+    <tr><th>Signal</th><th>Both Puppers</th></tr>
+    <tr><td>Hands closer</td><td>walk toward each other</td></tr>
+    <tr><td>Hands apart</td><td>back away from each other</td></tr>
+    <tr><td>Hands turned like a steering wheel</td><td>circle each other, face to face</td></tr>
+    <tr><td>A fist, held 0.3 s</td><td>jump</td></tr>
+    <tr><td>Hands dropped</td><td>stay: both stop</td></tr>
+  </table>
+  <p>
+    In <b>one hand each</b> mode, each hand becomes a joystick for its own Pupper, so one can wait while the
+    other moves. A signal has to be held for 0.3 s before it counts, so a twitch doesn't move a robot,
+    and dropping your hands always wins over every other signal.
+  </p>
+
+  <!-- ===================== Lesson 2 ===================== -->
+  <div class="lesson">Lesson 2</div>
+  <h2>Jump rope</h2>
+  <figure>
+    <video src="media/jumprope.mp4" poster="media/jumprope.jpg" muted loop playsinline controls preload="metadata"></video>
+    <figcaption><b>Clearing the rope.</b> The page keeps the beat and Pupper starts each hop just before the rope reaches its feet.</figcaption>
+  </figure>
+  <p>
+    Jumping rope is all timing. The page plays a beat and the turner lands the rope on it, while Pupper
+    starts each hop a moment early so it is in the air as the rope passes. The turner's motion is tracked
+    by an iPhone or Apple Watch on the wrist (or by the webcam following a strip of blue tape), and it can
+    cancel hops if the rope stops, but never adds one. Replaying a real recording, the predicted hop times
+    landed within 0.04 s of the rope's lowest point.
+  </p>
+  <h3>Training a hop that leaves the ground</h3>
+  <p>
+    The course's jump rises 7–8 cm, but it takes 0.75 s from crouch to still and lands tilted 15–23°.
+    We designed a smaller, faster hop (about 3 cm, with a looping ready stance so a hop can start on demand)
+    and trained it in MuJoCo with <a href="https://github.com/cs123-stanford/pupper-mjlab">pupper-mjlab</a>.
+    Like any puppy, it misbehaved:
+  </p>
+  <table>
+    <tr><th>Version</th><th>What we changed</th><th>What happened</th></tr>
+    <tr><td>v1</td><td>Track a reference hop</td><td>Scored well in simulation; on the robot the legs vibrated and the feet stayed down. The foot reward was tracking the knee.</td></tr>
+    <tr><td>v2</td><td>Track the real feet, penalize chatter</td><td>Passed our "all four feet leave the ground" check in simulation, then stayed grounded on the robot.</td></tr>
+    <tr><td>v3</td><td>Bigger hop, weaker simulated motors</td><td>Cheated: it learned to look like a hop on straightened legs without ever leaving the ground.</td></tr>
+    <tr class="good"><td>v4+</td><td>Reward air time directly</td><td>A foot-contact sensor pays for every moment all four feet are off the ground. It flies.</td></tr>
+  </table>
+
+  <!-- ===================== Lesson 3 ===================== -->
+  <div class="lesson">Lesson 3</div>
+  <h2>Crowd control</h2>
+  <figure>
+    <video src="media/crowd.mp4" poster="media/crowd.jpg" muted loop playsinline controls preload="metadata"></video>
+    <figcaption><b>Your phone is the leash.</b> Pupper leans to match the phone's tilt; with a room full of phones, it follows the average.</figcaption>
+  </figure>
+  <p>
+    A QR code goes up on the projector. Everyone scans it, taps Start, and tilts their phone, with no app
+    and no account; a free Cloudflare tunnel gives the phones a real https address on any network.
+    Pupper leans to the average of every phone, up to 31° forward or back and 24° to the side. Switch to
+    walk mode and the room steers it instead. Each phone counts for at most 30°, so nobody can hog the leash.
+  </p>
+  <p>
+    Pupper's walking policy was never trained to lean: its body-pose input was constant in training.
+    So for this lesson we take the legs away from it. A separate controller keeps the feet planted, works
+    out the twelve joint angles for the requested tilt from the robot's leg geometry, and shifts the body
+    so the legs can reach. It goes limp if the body ends up more than 12° from where it was told to be.
+  </p>
+
+  <!-- ===================== System ===================== -->
+  <h2>How it fits together</h2>
+  <div class="diagram">
+    <svg viewBox="0 0 860 300" xmlns="http://www.w3.org/2000/svg" font-family="Source Sans 3, Arial, sans-serif" font-size="14" fill="#222">
+      <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs>
+      <g fill="none" stroke="#333" stroke-width="1.3">
+        <rect x="10" y="20" width="170" height="44"/><rect x="10" y="80" width="170" height="44"/><rect x="10" y="140" width="170" height="44"/>
+        <rect x="10" y="226" width="170" height="44"/>
+        <rect x="230" y="20" width="170" height="164"/>
+        <rect x="230" y="226" width="170" height="44"/>
+        <rect x="450" y="72" width="170" height="60" fill="#f2f2f2"/>
+        <rect x="670" y="20" width="180" height="56"/><rect x="670" y="128" width="180" height="56"/>
+        <rect x="670" y="220" width="180" height="56"/>
+      </g>
+      <g stroke="#555" stroke-width="1.3" marker-end="url(#a)" fill="none">
+        <path d="M180 42H228"/><path d="M180 102H228"/><path d="M180 162H228"/><path d="M180 248H228"/>
+        <path d="M400 102H448"/><path d="M620 92L668 52"/><path d="M620 112L668 152"/><path d="M400 248H668"/>
+      </g>
+      <text x="95" y="47" text-anchor="middle">Hand signals (webcam)</text>
+      <text x="95" y="107" text-anchor="middle">Rope beat (phone, watch)</text>
+      <text x="95" y="167" text-anchor="middle">Keys and E-STOP</text>
+      <text x="95" y="253" text-anchor="middle">Audience phones</text>
+      <text x="315" y="96" text-anchor="middle" font-weight="600">Browser page</text>
+      <text x="315" y="116" text-anchor="middle" fill="#555">gestures, rope timing</text>
+      <text x="315" y="253" text-anchor="middle" font-weight="600">Crowd server</text>
+      <text x="535" y="98" text-anchor="middle" font-weight="600">Controller</text>
+      <text x="535" y="117" text-anchor="middle" fill="#555">on Pupper 2</text>
+      <text x="760" y="44" text-anchor="middle" font-weight="600">Pupper 2</text>
+      <text x="760" y="63" text-anchor="middle" fill="#555">walking policy, hop</text>
+      <text x="760" y="152" text-anchor="middle" font-weight="600">Pupper 1</text>
+      <text x="760" y="171" text-anchor="middle" fill="#555">walking policy, hop</text>
+      <text x="760" y="244" text-anchor="middle" font-weight="600">Tilt controller</text>
+      <text x="760" y="263" text-anchor="middle" fill="#555">feet planted, joint control</text>
+      <text x="424" y="94" text-anchor="middle" fill="#666" font-size="12">WebSocket</text>
+      <text x="535" y="240" text-anchor="middle" fill="#666" font-size="12">average tilt of every phone</text>
+    </svg>
   </div>
-</header>
+  <p>
+    Perception runs in the browser and decisions run on the robots: the page sends small commands, never
+    video, to a controller on one Pupper, which forwards each command to both robots at the same moment.
+    Only one program holds a robot's legs at a time, and the page hands them between the walking policy and
+    the tilt controller.
+  </p>
+  <p>
+    Everything that stops a Pupper is quick. If the page closes or the laptop loses Wi-Fi, both stand still
+    within 0.25 s. The page has an E-STOP for every robot on every tab, speed is capped at 0.4 m/s, and the
+    gamepad's e-stop works the whole time.
+  </p>
 
-<section id="overview">
-  <div class="wrap">
-    <div class="narrow center reveal">
-      <div class="kicker" style="color:var(--ink-3)">Overview</div>
-      <h2>One page. Two robots. Three ways to play.</h2>
-      <p class="muted">
-        Robot dogs are usually driven one at a time, with a gamepad. We wanted Pupper to feel like
-        something a whole room could play with. So we built a single browser-based controller that
-        drives two Puppers in lockstep, and gave it three inputs that need no training to use:
-        your hands, a jump rope, and the phone already in your pocket. Along the way we trained a
-        brand-new hop skill in simulation and wrote a joint-level leaning controller for the body,
-        because the stock walking policy can do neither.
-      </p>
-    </div>
-    <div class="modes">
-      <a class="mode reveal" href="#hands">
-        <div class="icon" style="background:#fde8e3">🖐️</div>
-        <h3>Hands</h3>
-        <p>Hold up your hands like a steering wheel. Both Puppers walk, circle each other face to face, and jump when you make a fist.</p>
-      </a>
-      <a class="mode reveal" href="#jump-rope">
-        <div class="icon" style="background:#e3effc">🪢</div>
-        <h3>Jump rope</h3>
-        <p>Turn a rope to the page's metronome. Pupper hops over it on every beat with a hop we trained with reinforcement learning.</p>
-      </a>
-      <a class="mode reveal" href="#crowd">
-        <div class="icon" style="background:#def5ec">📱</div>
-        <h3>Crowd control</h3>
-        <p>Everyone scans a QR code and tilts their phone. Pupper leans to the crowd's average, or walks wherever the crowd steers.</p>
-      </a>
-    </div>
+  <h2>Run it yourself</h2>
+  <p>
+    The <a href="https://github.com/edhan-1/cs123_final_project">repository</a> has installation
+    instructions and a full operating guide. On a Pupper with the course software:
+  </p>
+<pre>git clone https://github.com/edhan-1/cs123_final_project.git
+cd cs123_final_project
+pip install -r requirements.txt
+./pup setup      # checks for trained tricks and tools
+pup demo         # then open http://localhost:8020 in Chrome</pre>
+
+  <h2>Team</h2>
+  <div class="team">
+    <div><img src="media/team-edward.jpg" alt="" onerror="this.remove()"><div class="name">Edward Han</div><div class="where">Stanford University</div></div>
+    <div><img src="media/team-bo.jpg" alt="" onerror="this.remove()"><div class="name">Bo Hou</div><div class="where">Stanford University</div></div>
+    <div><img src="media/team-keshav.jpg" alt="" onerror="this.remove()"><div class="name">Keshav Narang</div><div class="where">Stanford University</div></div>
   </div>
-</section>
 
-<!-- ============================ HANDS ============================ -->
-<section id="hands">
-  <div class="wrap">
-    <div class="feature reveal">
-      <div class="feature-media">
-        <div class="media" data-video="media/hands.mp4" data-poster="media/hands.jpg" data-label="Hands: steering two Puppers with gestures"></div>
-      </div>
-      <div>
-        <div class="kicker" style="color:var(--accent)">Mode 1 · Hands</div>
-        <h2>Drive two robots with your hands</h2>
-        <p class="muted">
-          A laptop webcam and Google's MediaPipe hand tracker, running entirely in the browser (no video
-          ever leaves the laptop), turn your hands into commands for both Puppers at once. You set a start
-          pose once; every gesture is measured from it.
-        </p>
-        <ul class="bullets" style="--c:var(--accent)">
-          <li><b>Both hands, one pack:</b> bring your hands together and the Puppers walk toward each other; turn them like a wheel and the pair circles face to face.</li>
-          <li><b>One hand each:</b> each hand becomes a joystick for its own Pupper. Right hand, right robot.</li>
-          <li><b>Fist to jump,</b> held 0.3 s so a twitch never sets it off.</li>
-          <li><b>Hands down = stop.</b> Dropping your hands always wins over any other gesture.</li>
-        </ul>
-        <div class="stats">
-          <div class="stat"><b>20 Hz</b>commands to both robots</div>
-          <div class="stat"><b>0 frames</b>of video leave the laptop</div>
-          <div class="stat"><b>24</b>automated gesture tests</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="gestures reveal">
-      <div class="gesture"><div class="g">🤲</div><b>Hands closer</b><span>walk toward each other</span></div>
-      <div class="gesture"><div class="g">👐</div><b>Hands apart</b><span>back away</span></div>
-      <div class="gesture"><div class="g">🛞</div><b>Turn 20° like a wheel</b><span>circle, face to face</span></div>
-      <div class="gesture"><div class="g">✊</div><b>Make a fist</b><span>jump</span></div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ JUMP ROPE ============================ -->
-<section id="jump-rope">
-  <div class="wrap">
-    <div class="feature flip reveal">
-      <div class="feature-media">
-        <div class="media" data-video="media/jumprope.mp4" data-poster="media/jumprope.jpg" data-label="Jump rope: Pupper hopping on the beat"></div>
-        <div class="sub-media">
-          <div class="media" data-video="media/jumprope-slowmo.mp4" data-label="Slow-motion hop"></div>
-          <div class="media" data-img="media/jumprope-camera.jpg" data-label="Screenshot: the page tracking the rope"></div>
-        </div>
-      </div>
-      <div>
-        <div class="kicker" style="color:var(--accent-2)">Mode 2 · Jump rope</div>
-        <h2>A robot that jumps rope</h2>
-        <p class="muted">
-          Jumping rope is all timing. The page plays a metronome and the turner lands the rope on the high
-          beeps; Pupper launches its hop a moment <i>before</i> each beep so it's in the air as the rope
-          passes. A webcam watching a strip of blue tape on the turner's wrist (or an Apple Watch on it)
-          acts as the safety: it can cancel hops if the rope stops, but never adds one.
-        </p>
-        <ul class="bullets" style="--c:var(--accent-2)">
-          <li><b>Beat timing:</b> the page sets the rhythm, scheduled on the browser's audio clock, and follows a turner who drifts ahead or behind.</li>
-          <li><b>Follow timing:</b> no beeps; the camera learns the rope's rhythm from the wrist's height and joins in on the third turn.</li>
-          <li><b>Tracks a wrist, not a person:</b> a colour tracker that ignores teal walls and blue things that don't move.</li>
-        </ul>
-        <div class="stats">
-          <div class="stat"><b>±0.04 s</b>hop timing vs. the rope, on a real recording</div>
-          <div class="stat"><b>~0.6 s</b>ready-to-ready per hop</div>
-          <div class="stat"><b>3 inputs</b>webcam · blue tape · Apple Watch</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="narrow center reveal" style="margin-top:88px">
-      <div class="kicker" style="color:var(--accent-2)">Training a new skill</div>
-      <h3 style="font-size:28px">The stock jump was too slow, so we trained a hop</h3>
-      <p class="muted">
-        The course's jump rises 7–8 cm but takes 0.75 s from crouch to still and lands tilted 15–23°.
-        We designed a small, fast hop (about 3 cm, with a looping ready stance so a hop can start on demand)
-        and trained it with reinforcement learning in MuJoCo using
-        <a href="https://github.com/cs123-stanford/pupper-mjlab">pupper-mjlab</a>. Getting a policy to
-        actually leave the ground took four reward designs:
-      </p>
-    </div>
-    <div class="timeline reveal">
-      <div class="step">
-        <div class="dot"></div>
-        <h4>v1 <span class="tag fail">feet stayed down</span></h4>
-        <p>Great sim score, but on the robot the legs just vibrated. Its foot reward tracked the knee, and it chattered 3–6× more than tricks that work.</p>
-      </div>
-      <div class="step">
-        <div class="dot"></div>
-        <h4>v2 <span class="tag fail">still grounded</span></h4>
-        <p>Tracked the real feet and penalised chatter. Passed our "all four feet leave the ground" gate in sim, but the real knee torque faded too early.</p>
-      </div>
-      <div class="step">
-        <div class="dot"></div>
-        <h4>v3 <span class="tag fail">faked it</span></h4>
-        <p>A bigger hop with weaker simulated motors. The policy learned to <i>look</i> like a hop on straightened legs, without ever leaving the ground.</p>
-      </div>
-      <div class="step win">
-        <div class="dot"></div>
-        <h4>v4+ <span class="tag ok">flies</span></h4>
-        <p>Pay for flight itself: a foot-contact sensor rewards time with all four feet in the air, plus upward speed while the reference rises.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ CROWD ============================ -->
-<section id="crowd">
-  <div class="wrap">
-    <div class="feature reveal">
-      <div class="feature-media">
-        <div class="media" data-video="media/crowd.mp4" data-poster="media/crowd.jpg" data-label="Crowd control: a room of phones leaning Pupper"></div>
-        <div class="sub-media">
-          <div class="media" data-img="media/crowd-qr.jpg" data-label="Screenshot: the projector screen with the QR code"></div>
-          <div class="media" data-img="media/crowd-phone.jpg" data-label="Screenshot: the phone page"></div>
-        </div>
-      </div>
-      <div>
-        <div class="kicker" style="color:var(--accent-3)">Mode 3 · Crowd control</div>
-        <h2>Let the whole room drive</h2>
-        <p class="muted">
-          A QR code goes up on the projector. Everyone scans it, taps Start, and tilts their phone. Pupper's
-          body leans to the crowd's average, degree for degree, or walks wherever the crowd points it.
-          No app, no account, no shared Wi-Fi: a free Cloudflare tunnel gives the phones a real https address.
-        </p>
-        <ul class="bullets" style="--c:var(--accent-3)">
-          <li><b>Tilt:</b> up to 31° forward/back and 24° sideways, never faster than 25°/s.</li>
-          <li><b>Walk:</b> the average phone steers, for 4 s at a time, then everyone has to come back to level.</li>
-          <li><b>A new controller:</b> the walking policy can't lean, so we plant the feet and drive the joints directly with inverse kinematics, shifting the body so the legs can reach.</li>
-          <li><b>Every phone is a dog:</b> each player gets a dog's name, and phones woof.</li>
-        </ul>
-        <div class="stats">
-          <div class="stat"><b>Any number</b>of phones at once</div>
-          <div class="stat"><b>31° / 24°</b>max lean</div>
-          <div class="stat"><b>120</b>automated tests</div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ HOW IT WORKS ============================ -->
-<section id="how">
-  <div class="wrap">
-    <div class="narrow center reveal">
-      <div class="kicker" style="color:var(--ink-3)">Under the hood</div>
-      <h2>How it works</h2>
-      <p class="muted">
-        Perception runs in the browser, decisions run on the robot. A controller on one Pupper sends the
-        same command to both robots at the same moment, and a small agent on each one turns it into calls
-        to the robot's API.
-      </p>
-    </div>
-
-    <div class="arch reveal">
-      <svg viewBox="0 0 900 330" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif" font-size="13">
-        <defs>
-          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0 0L10 5L0 10z" fill="#7a818c"/>
-          </marker>
-        </defs>
-        <!-- inputs -->
-        <g>
-          <rect x="10" y="20" width="160" height="56" rx="12" fill="#fde8e3"/>
-          <text x="90" y="44" text-anchor="middle" font-weight="700">Hands</text>
-          <text x="90" y="62" text-anchor="middle" fill="#4a505a">webcam · MediaPipe</text>
-          <rect x="10" y="92" width="160" height="56" rx="12" fill="#e3effc"/>
-          <text x="90" y="116" text-anchor="middle" font-weight="700">Jump rope</text>
-          <text x="90" y="134" text-anchor="middle" fill="#4a505a">metronome · tape · watch</text>
-          <rect x="10" y="164" width="160" height="56" rx="12" fill="#f0eee9"/>
-          <text x="90" y="188" text-anchor="middle" font-weight="700">Keys &amp; E-STOP</text>
-          <text x="90" y="206" text-anchor="middle" fill="#4a505a">always on the page</text>
-          <rect x="10" y="250" width="160" height="56" rx="12" fill="#def5ec"/>
-          <text x="90" y="274" text-anchor="middle" font-weight="700">Phones</text>
-          <text x="90" y="292" text-anchor="middle" fill="#4a505a">QR code · tilt sensor</text>
-        </g>
-        <!-- browser -->
-        <rect x="220" y="20" width="170" height="200" rx="14" fill="#fff" stroke="#14161a" stroke-width="1.5"/>
-        <text x="305" y="108" text-anchor="middle" font-weight="700">Browser page</text>
-        <text x="305" y="127" text-anchor="middle" fill="#4a505a">drive_both.html</text>
-        <text x="305" y="146" text-anchor="middle" fill="#4a505a">gestures · rope timing</text>
-        <path d="M170 48H218M170 120H218M170 192H218" stroke="#7a818c" stroke-width="1.5" marker-end="url(#ar)"/>
-        <!-- crowd server -->
-        <rect x="220" y="250" width="170" height="56" rx="12" fill="#fff" stroke="#14161a" stroke-width="1.5"/>
-        <text x="305" y="274" text-anchor="middle" font-weight="700">Crowd server</text>
-        <text x="305" y="292" text-anchor="middle" fill="#4a505a">average of all phones</text>
-        <path d="M170 278H218" stroke="#7a818c" stroke-width="1.5" marker-end="url(#ar)"/>
-        <!-- controller -->
-        <rect x="440" y="70" width="180" height="100" rx="14" fill="#14161a"/>
-        <text x="530" y="108" text-anchor="middle" font-weight="700" fill="#fff">Controller</text>
-        <text x="530" y="127" text-anchor="middle" fill="#c9ced6">drive_both.py on pupper2</text>
-        <text x="530" y="146" text-anchor="middle" fill="#c9ced6">safety limits · rate limits</text>
-        <path d="M390 120H438" stroke="#7a818c" stroke-width="1.5" marker-end="url(#ar)"/>
-        <text x="414" y="110" text-anchor="middle" fill="#7a818c" font-size="11">WebSocket</text>
-        <!-- agents -->
-        <rect x="680" y="20" width="200" height="70" rx="12" fill="#fff" stroke="#14161a" stroke-width="1.5"/>
-        <text x="780" y="50" text-anchor="middle" font-weight="700">pupper2 agent</text>
-        <text x="780" y="69" text-anchor="middle" fill="#4a505a">robot API → legs</text>
-        <rect x="680" y="150" width="200" height="70" rx="12" fill="#fff" stroke="#14161a" stroke-width="1.5"/>
-        <text x="780" y="180" text-anchor="middle" font-weight="700">pupper1 agent</text>
-        <text x="780" y="199" text-anchor="middle" fill="#4a505a">robot API → legs</text>
-        <path d="M620 100L678 62M620 140L678 180" stroke="#7a818c" stroke-width="1.5" marker-end="url(#ar)"/>
-        <text x="652" y="172" text-anchor="middle" fill="#7a818c" font-size="11">ssh</text>
-        <!-- tilt -->
-        <rect x="680" y="250" width="200" height="56" rx="12" fill="#fff" stroke="#14161a" stroke-width="1.5"/>
-        <text x="780" y="274" text-anchor="middle" font-weight="700">Tilt agent</text>
-        <text x="780" y="292" text-anchor="middle" fill="#4a505a">joint control, feet planted</text>
-        <path d="M390 278H678" stroke="#7a818c" stroke-width="1.5" marker-end="url(#ar)"/>
-        <text x="535" y="268" text-anchor="middle" fill="#7a818c" font-size="11">one program holds the legs at a time</text>
-      </svg>
-    </div>
-
-    <div class="pillars">
-      <div class="pillar reveal">
-        <h3>🧠 Perception in the browser</h3>
-        <p>Hand and wrist tracking run on the laptop with MediaPipe, so the Raspberry Pi on the robot only ever receives small commands, never video.</p>
-      </div>
-      <div class="pillar reveal">
-        <h3>🤖 Learned + classical control</h3>
-        <p>The RL walking policy handles walking and jumping; our RL-trained hop handles jump rope; an inverse-kinematics controller handles leaning.</p>
-      </div>
-      <div class="pillar reveal">
-        <h3>🧪 Tested without robots</h3>
-        <p>Hundreds of automated checks run against stand-in robots and recorded data, so the logic is verified before anything moves.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ SAFETY ============================ -->
-<section class="band" id="safety">
-  <div class="wrap">
-    <div class="narrow center reveal">
-      <div class="kicker" style="color:#aab1bb">Built to be safe in a crowd</div>
-      <h2>Anything that stops Pupper is quick. Anything that moves it is careful.</h2>
-      <p class="muted">Two robots, strangers' phones and a jump rope call for layers of safety, all enforced on the robot rather than trusted to the page.</p>
-    </div>
-    <div class="safety reveal">
-      <div><b>0.25 s</b><span>to stand still if the page closes or the laptop loses Wi-Fi</span></div>
-      <div><b>1 click</b><span>E-STOP on the page, for every robot, on every tab</span></div>
-      <div><b>0.4 m/s</b><span>speed cap, well inside the robot's limits</span></div>
-      <div><b>12°</b><span>off from what it was told, and the tilt controller goes limp</span></div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ GALLERY ============================ -->
-<section id="gallery">
-  <div class="wrap">
-    <div class="center reveal">
-      <div class="kicker" style="color:var(--ink-3)">Gallery</div>
-      <h2>Behind the scenes</h2>
-    </div>
-    <div class="gallery reveal">
-      <div class="media" data-img="media/gallery-1.jpg" data-label="Photo: both Puppers"></div>
-      <div class="media" data-img="media/gallery-2.jpg" data-label="Photo: the demo setup"></div>
-      <div class="media" data-img="media/gallery-3.jpg" data-label="Photo: training in simulation (MuJoCo)"></div>
-      <div class="media" data-img="media/gallery-4.jpg" data-label="Photo: the crowd playing"></div>
-      <div class="media" data-img="media/gallery-5.jpg" data-label="Photo: the team at work"></div>
-      <div class="media" data-img="media/gallery-6.jpg" data-label="Photo: the page / screenshot"></div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================ TEAM ============================ -->
-<section id="team">
-  <div class="wrap">
-    <div class="center reveal">
-      <div class="kicker" style="color:var(--ink-3)">The team</div>
-      <h2>Who built it</h2>
-    </div>
-    <div class="team">
-      <div class="person reveal">
-        <div class="avatar" data-photo="media/team-keshav.jpg">KN</div>
-        <h3>Keshav Narang</h3>
-        <div class="role">Stanford University</div>
-        <div class="socials">
-          <a href="https://www.linkedin.com/in/" aria-label="LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9h4v12H3zM9 9h3.8v1.7h.1c.5-1 1.8-2 3.8-2 4 0 4.8 2.6 4.8 6V21h-4v-5.6c0-1.3 0-3-1.9-3s-2.1 1.4-2.1 2.9V21H9z"/></svg></a>
-          <a href="https://github.com/KeshavNarang" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a>
-        </div>
-      </div>
-      <div class="person reveal">
-        <div class="avatar" data-photo="media/team-ed.jpg" style="background:linear-gradient(135deg,var(--accent-2),var(--accent-3))">EH</div>
-        <h3>Ed Han</h3>
-        <div class="role">Stanford University</div>
-        <div class="socials">
-          <a href="https://www.linkedin.com/in/" aria-label="LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9h4v12H3zM9 9h3.8v1.7h.1c.5-1 1.8-2 3.8-2 4 0 4.8 2.6 4.8 6V21h-4v-5.6c0-1.3 0-3-1.9-3s-2.1 1.4-2.1 2.9V21H9z"/></svg></a>
-          <a href="https://github.com/edhan-1" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<footer>
-  <div class="wrap">
-    Built for <a href="https://cs123.stanford.edu/">Stanford CS 123</a>, Fall 2026, on the Pupper v3 robot,
+  <footer>
+    Built for Stanford CS 123 (Fall 2026) on the Pupper v3 robot, with
     <a href="https://github.com/cs123-stanford/gemini_pupper">gemini_pupper</a> and
     <a href="https://github.com/cs123-stanford/pupper-mjlab">pupper-mjlab</a>.
-    Thanks to the CS 123 teaching team. ·
-    <a href="https://github.com/edhan-1/cs123_final_project">Code on GitHub</a>
-  </div>
-</footer>
-
+    Thanks to the CS 123 teaching team.
+  </footer>
+</div>
 <script>
-  document.documentElement.classList.add("js");
-  // Fill each media slot: a local video or image, a YouTube embed, or a placeholder naming the file it wants.
-  function placeholder(el) {
-    const want = el.dataset.youtube ? "YouTube " + el.dataset.youtube : (el.dataset.video || el.dataset.img);
-    el.innerHTML = '<div class="placeholder"><div><b>' + (el.dataset.label || "Media") +
-      '</b>add <span class="mono">docs/' + want + '</span></div></div>';
-  }
-  document.querySelectorAll(".media").forEach(el => {
-    if (el.dataset.youtube) {
-      el.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + el.dataset.youtube +
-        '?rel=0" title="' + (el.dataset.label || "video") + '" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>';
-    } else if (el.dataset.video) {
-      const v = document.createElement("video");
-      v.src = el.dataset.video; v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
-      v.preload = "metadata"; v.controls = el.closest(".hero-media") !== null;
-      if (el.dataset.poster) v.poster = el.dataset.poster;
-      v.addEventListener("error", () => placeholder(el));
-      el.appendChild(v);
-    } else if (el.dataset.img) {
-      const i = new Image();
-      i.alt = el.dataset.label || ""; i.loading = "lazy";
-      i.onerror = () => placeholder(el);
-      i.src = el.dataset.img;
-      el.appendChild(i);
-    }
-  });
-  // Team photos: use them if present, otherwise keep the initials.
-  document.querySelectorAll(".avatar[data-photo]").forEach(el => {
-    const i = new Image();
-    i.alt = ""; i.onload = () => { el.textContent = ""; el.appendChild(i); };
-    i.src = el.dataset.photo;
-  });
-  // Gentle fade-in on scroll.
+  // Play the lesson videos only while they're on screen.
   const io = new IntersectionObserver(es => es.forEach(e => {
-    if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-  }), { threshold: 0.12 });
-  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+    if (e.isIntersecting) e.target.play().catch(() => {}); else e.target.pause();
+  }), { threshold: 0.4 });
+  document.querySelectorAll("figure video:not([autoplay])").forEach(v => io.observe(v));
 </script>
 </body>
 </html>

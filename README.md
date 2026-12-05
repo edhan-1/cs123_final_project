@@ -1,4 +1,6 @@
-# Puppers, Together
+# Pupper School
+
+*Teaching robots to work with each other, and with us.*
 
 **CS 123 (Stanford, Fall 2026) final project.** Two Pupper quadruped robots
 driven from one browser page: steer them with **hand gestures** in front of a
@@ -7,7 +9,7 @@ walk it.
 
 **Project website:** https://edhan-1.github.io/cs123_final_project/
 
-<!-- Add a demo GIF or video link here, e.g. ![demo](docs/media/hero.gif) -->
+[![Demo video](docs/media/hero.jpg)](https://edhan-1.github.io/cs123_final_project/#videos)
 
 ## What it does
 
@@ -168,7 +170,6 @@ Full details, measurements and troubleshooting: [docs/operating-guide.md](docs/o
 
 ## Team
 
-- **Keshav Narang**
-- **Ed Han** <!-- TODO: confirm name -->
+Edward Han, Bo Hou and Keshav Narang
 
 Built on the CS 123 course's Pupper v3, `gemini_pupper` and `pupper-mjlab`.
